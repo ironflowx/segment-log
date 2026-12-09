@@ -13,7 +13,7 @@ pub(super) struct View {
 
 /// The group frame that a read last stopped inside, with its CRC checked, so that the reads that
 /// go on from there read no storage and check no CRC (ADR 0074). A view holds one, of at most
-/// the frame limit.
+/// the group body limit.
 pub(super) struct HeldFrame {
     segment: u64,
     position: u64,

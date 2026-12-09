@@ -532,8 +532,8 @@ fn same(actual: &[Record], expected: &[Record]) -> bool {
 }
 
 /// Writes a seeded history of groups that mix one small record, many records, and one record past
-/// 64 KiB, over many sealed segments, then seals the log.
-fn mixed_history(sim: &Sim, rng: &mut Rng, budget: usize) -> Vec<Record> {
+/// 64 KiB, over many sealed segments, and leaves the log open.
+fn mixed_history(sim: &Sim, rng: &mut Rng, budget: usize) -> (SegmentLog, Vec<Record>) {
     let options = Options {
         roll_bytes: 150_000,
         ..options()
@@ -569,13 +569,13 @@ fn mixed_history(sim: &Sim, rng: &mut Rng, budget: usize) -> Vec<Record> {
         }
         log.append(Submit { records }).unwrap().wait().unwrap();
     }
-    log.seal().unwrap();
-    expected
+    (log, expected)
 }
 
 /// Given seeded logs of many sealed segments whose groups mix one small record, many records and
 /// frames past 64 KiB, and a frame table budget of two tables
-/// When the sealed log, and then a `LogReader` on it, read from random offsets with random maxima
+/// When the log that wrote them, then the sealed log, and then a `LogReader` on it, read from
+/// random offsets with random maxima
 /// Then every read returns the oracle's records
 /// And a failing seed prints its seed and saves its storage trace
 ///
@@ -622,7 +622,15 @@ fn random_reads_over_many_sealed_segments_match_the_oracle() {
 fn random_reads(sim: &Sim, seed: u64) {
     let mut rng = Rng(seed);
     let budget = 2 * crate::engine::frame_table_charge(3);
-    let expected = mixed_history(sim, &mut rng, budget);
+    let (log, expected) = mixed_history(sim, &mut rng, budget);
+    // Before the seal, the newest segment's small frames are read in runs (ADR 0074).
+    check(
+        &mut rng,
+        "writer",
+        &|from, max| log.read(from, max),
+        &expected,
+    );
+    log.seal().unwrap();
     let reopened =
         SegmentLog::with_storage(Path::new("/log"), options(), Arc::new(sim.clone())).unwrap();
     reopened.set_frame_table_budget(budget);
@@ -635,19 +643,23 @@ fn random_reads(sim: &Sim, seed: u64) {
         ("LogReader", &|from, max| reader.read(from, max)),
     ];
     for (name, read) in views {
-        for _ in 0..300 {
-            let from = rng.pick(expected.len() + 1) as u64;
-            let wide = rng.pick(4) == 0;
-            let max = 1 + rng.pick(if wide { 2_000 } else { 64 });
-            let want = &expected[(from as usize).min(expected.len())..]
-                [..max.min(expected.len() - from as usize)];
-            let got = read(from, max);
-            assert!(
-                matches!(&got, Ok(records) if same(records, want)),
-                "view={name} read({from}, {max}) returned {:?} records, expected {}",
-                got.map(|r| r.len()),
-                want.len()
-            );
-        }
+        check(&mut rng, name, read, &expected);
+    }
+}
+
+fn check(rng: &mut Rng, name: &str, read: &Read, expected: &[Record]) {
+    for _ in 0..300 {
+        let from = rng.pick(expected.len() + 1) as u64;
+        let wide = rng.pick(4) == 0;
+        let max = 1 + rng.pick(if wide { 2_000 } else { 64 });
+        let want = &expected[(from as usize).min(expected.len())..]
+            [..max.min(expected.len() - from as usize)];
+        let got = read(from, max);
+        assert!(
+            matches!(&got, Ok(records) if same(records, want)),
+            "view={name} read({from}, {max}) returned {:?} records, expected {}",
+            got.map(|r| r.len()),
+            want.len()
+        );
     }
 }

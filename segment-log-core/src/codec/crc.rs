@@ -72,6 +72,8 @@ fn step(crc: u32, chunk: &[u8; 16]) -> u32 {
 }
 
 /// The CPU's CRC-32C instruction where it has one (ADR 0075), the tables otherwise.
+// The core's only `unsafe`: the lint is allowed here and nowhere else.
+#[allow(unsafe_code)]
 pub(super) fn update(crc: u32, bytes: &[u8]) -> u32 {
     #[cfg(target_arch = "aarch64")]
     if std::arch::is_aarch64_feature_detected!("crc") {

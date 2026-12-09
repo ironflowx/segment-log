@@ -661,31 +661,40 @@ fn damage_after_a_walk_fails_reads_of_its_window_and_keeps_the_table() {
     });
 }
 
-/// A sealed segment and the newest segment, each holding one group of eight records.
-fn two_groups(sim: &Sim) -> (SegmentLog, Vec<Record>) {
-    // The first group passes the roll size, so the second starts the next segment.
-    let log = open_with(
+/// A log that rolls after each group of `eight`: one group passes the roll size.
+fn rolling_each_group(sim: &Sim) -> SegmentLog {
+    open_with(
         sim,
         Options {
             roll_bytes: 300,
             ..options()
         },
-    );
-    let mut expected = vec![];
-    for offset in [0u64, 8] {
-        let records: Vec<_> = (offset..offset + 8)
-            .map(|i| NewRecord {
-                stream: format!("s{i}").into_bytes(),
-                key: None,
-                payload: vec![i as u8; 40],
-                expected: ExpectedRevision::Empty,
-            })
-            .collect();
-        for (i, r) in (offset..).zip(&records) {
-            expected.push(stored(&r.stream, None, &r.payload, i, 0));
-        }
-        log.append(Submit { records }).unwrap().wait().unwrap();
-    }
+    )
+}
+
+/// Appends one group of eight records from `offset`, each to its own stream.
+fn eight(log: &SegmentLog, offset: u64) -> Vec<Record> {
+    let records: Vec<_> = (offset..offset + 8)
+        .map(|i| NewRecord {
+            stream: format!("s{i}").into_bytes(),
+            key: None,
+            payload: vec![i as u8; 40],
+            expected: ExpectedRevision::Empty,
+        })
+        .collect();
+    let expected = (offset..)
+        .zip(&records)
+        .map(|(i, r)| stored(&r.stream, None, &r.payload, i, 0))
+        .collect();
+    log.append(Submit { records }).unwrap().wait().unwrap();
+    expected
+}
+
+/// A sealed segment and the newest segment, each holding one group of eight records.
+fn two_groups(sim: &Sim) -> (SegmentLog, Vec<Record>) {
+    let log = rolling_each_group(sim);
+    let mut expected = eight(&log, 0);
+    expected.extend(eight(&log, 8));
     assert_eq!(bases(sim), [0, 8]);
     (log, expected)
 }
@@ -742,8 +751,9 @@ fn a_held_frame_hides_later_damage_until_another_frame_replaces_it() {
         let sim = Sim::new(409);
         let (log, expected) = two_groups(&sim);
         assert_records(&log.read(0, 3).unwrap(), &expected[..3]);
-        // A byte of the first record's payload, after the segment header and the frame's.
-        let damage = Op::Write(64 + 32 + 16 + 2 + 5, vec![0xff]);
+        // A byte of the first record's payload: after the segment header, the frame's envelope
+        // and group header, and the record's header and stream id.
+        let damage = Op::Write(64 + 40 + 16 + 2 + 5, vec![0xff]);
         sim.call(Call::new(raw::segment(0), Purpose::Open, damage))
             .unwrap();
         assert_records(&log.read(3, 3).unwrap(), &expected[3..6]);
@@ -758,25 +768,55 @@ fn a_held_frame_hides_later_damage_until_another_frame_replaces_it() {
     });
 }
 
+/// Given a reader that stopped inside the newest segment's only group
+/// When a later group rolls that segment, and the reader reads on inside the first group
+/// Then the read returns the first group's records and makes no lookup read
+///
+/// Cases: READ-BOUNDED
+#[test]
+fn a_held_frame_serves_reads_after_its_segment_rolls() {
+    bounded(|| {
+        let sim = Sim::new(411);
+        let log = rolling_each_group(&sim);
+        let expected = eight(&log, 0);
+        assert_records(&log.read(0, 3).unwrap(), &expected[..3]);
+        eight(&log, 8);
+        assert_eq!(bases(&sim), [0, 8]);
+        assert_records(&log.read(3, 3).unwrap(), &expected[3..6]);
+        let lookups = sim.count(
+            Path::new(&raw::segment(0)),
+            Purpose::Lookup,
+            &Op::Read(0, 0),
+        );
+        assert_eq!(lookups, 1, "a roll leaves the frame at its position");
+    });
+}
+
 /// Given a newest segment that holds five groups of one record each
-/// When a read takes all five records
-/// Then it makes one lookup read, and returns the appended records
+/// When a read takes all five records, and another starts and stops between them
+/// Then each makes one lookup read, and returns the appended records
+/// And after a clean reopen and two more groups, reads return the records on both sides of the
+/// close frame
+/// And once the segment is cut inside its third group, a read fails with `ReadError::Corrupt`
+/// at that group
 ///
 /// Cases: READ-BOUNDED, ORACLE-12
 #[test]
 fn a_read_of_small_groups_in_the_newest_segment_makes_one_lookup_read() {
     bounded(|| {
         let sim = Sim::new(410);
-        // A roll size that the five groups stay under, whatever the test run's roll size is.
-        let log = open_with(
-            &sim,
-            Options {
-                roll_bytes: 1 << 20,
-                ..options()
-            },
-        );
+        // A roll size that the groups stay under, whatever the test run's roll size is.
+        let open = || {
+            open_with(
+                &sim,
+                Options {
+                    roll_bytes: 1 << 20,
+                    ..options()
+                },
+            )
+        };
         let mut expected = vec![];
-        for i in 0..5u64 {
+        let mut append = |log: &SegmentLog, i: u64| {
             let record = NewRecord {
                 stream: b"s".to_vec(),
                 key: None,
@@ -788,14 +828,42 @@ fn a_read_of_small_groups_in_the_newest_segment_makes_one_lookup_read() {
             expected.push(stored(&record.stream, None, &record.payload, i, i));
             let records = vec![record];
             log.append(Submit { records }).unwrap().wait().unwrap();
-        }
+        };
+        let log = open();
+        (0..5).for_each(|i| append(&log, i));
+        drop(log);
+        let log = open();
+        (5..7).for_each(|i| append(&log, i));
+
+        let lookups = || {
+            sim.count(
+                Path::new(&raw::segment(0)),
+                Purpose::Lookup,
+                &Op::Read(0, 0),
+            )
+        };
+        let before = lookups();
         assert_records(&log.read(0, usize::MAX).unwrap(), &expected);
-        let lookups = sim.count(
-            Path::new(&raw::segment(0)),
-            Purpose::Lookup,
-            &Op::Read(0, 0),
+        assert_eq!(
+            lookups() - before,
+            1,
+            "frames that follow one another share one read"
         );
-        assert_eq!(lookups, 1, "frames that follow one another share one read");
+        assert_records(&log.read(1, 3).unwrap(), &expected[1..4]);
+        assert_eq!(lookups() - before, 2);
+        assert_records(&log.read(4, 2).unwrap(), &expected[4..6]);
+
+        // A frame: the envelope and group header, then one record's header, stream id and payload.
+        let third = 64 + 2 * (40 + 16 + 1 + 40);
+        let cut = Op::Truncate(third + 10);
+        sim.call(Call::new(raw::segment(0), Purpose::Open, cut))
+            .unwrap();
+        let read = log.read(0, usize::MAX);
+        assert!(
+            matches!(read, Err(ReadError::Corrupt { segment: 0, position }) if position == third),
+            "{:?}",
+            read.map(|records| records.len())
+        );
     });
 }
 

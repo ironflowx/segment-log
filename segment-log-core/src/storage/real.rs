@@ -69,7 +69,10 @@ impl Real {
                 return Ok(read[read.len() - 1].1.clone());
             }
         }
-        // Opened outside the lock, so that one reader's open never holds up another's read.
+        // Opened outside the lock, so that one reader's open never holds up another's read. A
+        // reader that opened the path before a concurrent remove would keep the removed file's
+        // handle. Only recovery removes a file, before any lookup; a removal beside reads would
+        // need `Create` to drop the handle too.
         let file = Arc::new(File::open(path)?);
         let mut read = self.read.lock().unwrap();
         if read.len() == READ_HANDLES {
