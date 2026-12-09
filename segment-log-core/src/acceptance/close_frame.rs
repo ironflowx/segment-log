@@ -574,6 +574,64 @@ fn reads_step_over_close_frames_in_a_sealed_segment() {
     });
 }
 
+/// Given a sealed segment where a close frame follows a group frame that ends past the one read
+/// of a window: once after a long group that is not kept, and once after a long kept group, at
+/// the end of the groups
+/// When a reopened log reads the segment from its first record
+/// Then it steps over both close frames and returns every record
+/// When a byte of the first of those close frames flips
+/// Then that read fails with `Corrupt` at the close frame
+///
+/// Cases: DROP-CLOSE-FRAME, READ-BOUNDED
+#[test]
+fn reads_step_over_a_close_frame_after_a_group_longer_than_a_window() {
+    bounded(|| {
+        let sim = Sim::new(1865);
+        // Longer than a window's read, so the frame after it lies past that read.
+        let long = |i: u64| {
+            let mut submit = keyed(i);
+            submit.records[0].payload = vec![i as u8; 70_000];
+            submit
+        };
+        let log = open_with(&sim, unrolled());
+        log.append(keyed(0)).unwrap().wait().unwrap();
+        log.append(long(1)).unwrap().wait().unwrap();
+        drop(log);
+        let between = raw::segments(&sim)[0].1.len() - 32;
+        let log = reopen(&sim).unwrap();
+        log.append(long(2)).unwrap().wait().unwrap();
+        drop(log);
+        let rolling = Options {
+            roll_bytes: EVERY_GROUP,
+            ..options()
+        };
+        let log = open_with(&sim, rolling);
+        log.append(keyed(3)).unwrap().wait().unwrap();
+        drop(log);
+        assert_eq!(raw::segments(&sim).len(), 2, "segment 0 rolled");
+
+        let lengths = |log: &SegmentLog| -> Result<Vec<usize>, ReadError> {
+            Ok(log.read(0, 10)?.iter().map(|r| r.payload.len()).collect())
+        };
+        let log = reopen(&sim).unwrap();
+        assert_eq!(lengths(&log).unwrap(), [8, 70_000, 70_000, 8]);
+        drop(log);
+
+        let mut segments = raw::segments(&sim);
+        segments[0].1[between + 4] ^= 1;
+        raw::install_segments(&sim, &segments);
+        let log = reopen(&sim).unwrap();
+        assert!(
+            matches!(
+                lengths(&log),
+                Err(ReadError::Corrupt { segment: 0, position }) if position == between as u64
+            ),
+            "{:?}",
+            lengths(&log)
+        );
+    });
+}
+
 /// Given a new log that never appended, so its only segment holds only its header
 /// When it is dropped cleanly
 /// Then the segment ends with a close frame at offset 0, so drop has one path
