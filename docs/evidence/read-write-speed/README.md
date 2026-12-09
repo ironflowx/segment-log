@@ -163,6 +163,29 @@ The bound is the linger plus twice the device's flush p99 of the same run, 9.5 t
 - **100,000 streams.** The base merged each group's stream tails into the segment's with `BTreeMap::append`, which rebuilds the whole map, so a group cost time in proportion to the streams the segment held. At 1,000 streams the ranges overlap.
 - **The closed loop** is not faster. The head's medians lie within the base's ranges. Its limit here is waking 1,000 caller threads, which this change does not touch.
 
+## The hosted Linux capture
+
+The `m1-compare` capture of `.github/workflows/evidence.yml` ran on the pull request on 2026-12-09 (run 48397020469): `scripts/m1-compare-refs.sh`, five alternating pairs of the closed loop and five of the paced variant.
+
+- **Base:** `013e524`. It adds documents to `c4f6c0e` and has the same code.
+- **Head:** `b2d4a22`. Against `8cbb9bd` it changes tests, comments and the place of one lint attribute.
+- **Host:** a GitHub-hosted `ubuntu-26.04` runner, a virtual machine on Azure. 4 processors of an AMD EPYC 7763, 15.6 GiB, Linux 7.0.0-1020-azure, x86-64, rustc 1.100.0. The logs were on ext4, mounted `nobarrier,data=writeback`, on a 150 GiB `Virtual Disk` that names no model and no firmware.
+
+| Measure | Base | Head | Head against base |
+|---|---|---|---|
+| Closed loop, records/s | 228,016 (216,020–233,598) | 234,969 (225,682–239,955) | 1.03× |
+| Closed loop, p50 ms | 4.156 (4.073–4.391) | 4.030 (3.922–4.208) | 1.03× |
+| Closed loop, p99 ms | 9.036 (8.267–9.328) | 8.740 (8.241–9.005) | 1.03× |
+| Reopen of the 1,000,000 records, ms | 46.056 (45.527–49.227) | 37.619 (36.758–38.303) | 1.22× |
+| Paced, p50 ms | 1.208 (1.199–1.219) | 1.180 (1.158–1.208) | 1.02× |
+| Paced, p99 ms | 5.623 (5.331–6.190) | 5.658 (5.573–5.832) | 0.99× |
+| Paced, group flush p50 ms | 0.336 (0.330–0.348) | 0.320 (0.311–0.339) | |
+| Paced, runs within the ADR 0045 bound | 0 of 5 | 0 of 5 | |
+
+- **A group's flush takes about a tenth of the Mac's:** p50 0.34 ms in the paced runs against 3.89 ms. The base's closed loop runs at 2.6 times the Mac's rate. The next section says why the flush sets the rate.
+- **The reopen** is the one measure outside the base's range by more than a few percent. This record did not split it; open checks a CRC for each frame it reads.
+- **The bound** was 2.3 to 4.0 ms, and every paced p99 was 5.3 to 6.2 ms. Both builds miss it alike. A hosted runner settles no latency bound.
+
 ## Why appends are not ten times faster
 
 An acknowledgment waits for its group's flush (I1). The numbers above give four bounds:
@@ -181,7 +204,7 @@ Ten times on a drive needs a flush ten times shorter, or an acknowledgment befor
 - **ADR 0074, check 1:** a scan of the 1 MiB groups with 1 and with 100 records a call returns at least 10 times the base's records per second. **Pass:** 795 and 19.6 times.
 - **ADR 0074, check 2:** no case's p50 is more than 10% slower than the base. **Pass:** the two unchanged cases are equal at 0.8 µs, and every other case is faster.
 - **ADR 0075:** the tables and the instruction on one host for a small and a large frame are in the table above. CI's two architectures run both instruction paths. On this Mac the x86-64 path was also built for `x86_64-unknown-linux-musl`, and its `codec::` tests, the comparison with the tables among them, pass in an emulated `linux/amd64` container.
-- **The hot-path rule of [ADR 0072](../../decisions/0072-a-simulator-drives-the-log-through-public-storage-a-clock-and-steps.md):** for closed-loop records/s and paced p50 and p99, the head's median lies within the range of the base's five runs, and the head has no fewer paced runs within the ADR 0045 bound. On this Mac no measure is slower than the base's range. The closed-loop median, 95,549 records/s, is above the base's range (82,542–91,841). The paced p50, 10.753 ms, is within it (10.410–11.182). The paced p99, 16.515 ms, is below it (16.609–17.404). The head has 2 paced runs within the bound and the base 1. Without the flush, the closed-loop median, 267,426 records/s, is within the base's range (261,351–330,058). This is a Mac capture, not the `m1-compare` capture on Linux that the rule names. That capture runs on the pull request, and its result belongs here when it has run.
+- **The hot-path rule of [ADR 0072](../../decisions/0072-a-simulator-drives-the-log-through-public-storage-a-clock-and-steps.md):** for closed-loop records/s and paced p50 and p99, the head's median lies within the range of the base's five runs, and the head has no fewer paced runs within the ADR 0045 bound. On this Mac no measure is slower than the base's range. The closed-loop median, 95,549 records/s, is above the base's range (82,542–91,841). The paced p50, 10.753 ms, is within it (10.410–11.182). The paced p99, 16.515 ms, is below it (16.609–17.404). The head has 2 paced runs within the bound and the base 1. Without the flush, the closed-loop median, 267,426 records/s, is within the base's range (261,351–330,058). The `m1-compare` capture on Linux that the rule names is in the section above. No measure is slower than the base's range there either. The closed-loop median, 234,969 records/s, is above the base's range (216,020–233,598). The paced p50, 1.180 ms, is below it (1.199–1.219). The paced p99, 5.658 ms, is within it (5.331–6.190). Neither build has a paced run within the bound, so the head has no fewer.
 
 ## Verdict
 
@@ -191,4 +214,4 @@ On the M4 Mac, with each log in the page cache:
 - **Appends.** No measured change on this drive at 1, 16 or 1,000 callers, closed loop or paced. Ten times is not met, and no change to the code can meet it here under I1: the flush is 69% of the run.
 - **The writer's processor time.** Without the flush, a pipelined build is 1.19 times faster, and groups over 100,000 streams are 3.36 times faster.
 
-Both checks of ADR 0074 pass. No measure of the hot-path rule is slower than the base's range on this Mac. The Linux `m1-compare` capture is still to run.
+Both checks of ADR 0074 pass. No measure of the hot-path rule is slower than the base's range, on this Mac and in the hosted Linux `m1-compare` capture. On the hosted runner neither build has a paced run within the ADR 0045 bound; that runner settles no latency bound, and the owner decides whether the miss is accepted.
