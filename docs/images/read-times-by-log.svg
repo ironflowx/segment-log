@@ -1,0 +1,111 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 560" role="img" aria-labelledby="title desc">
+  <title id="title">Time for one read call, before and after, by log</title>
+  <desc id="desc">The median time of one read call of 64 records, before and after. 7 segments: 182.2 µs before, 2.2 µs after; 18 segments: 187.3 µs before, 2.2 µs after; 43 segments: 191.5 µs before, 2.2 µs after; 199 segments: 192.8 µs before, 2.2 µs after; 1,000 callers, 108 segments: 49.7 µs before, 2.4 µs after; One-record groups, 20 segments: 24.2 µs before, 9.9 µs after; 7 segments: 204.7 µs before, 93.5 µs after; 18 segments: 213.8 µs before, 102.8 µs after; 43 segments: 215.9 µs before, 108.2 µs after; 199 segments: 217.5 µs before, 118.8 µs after; 1,000 callers, 108 segments: 54.4 µs before, 32.7 µs after; One-record groups, 20 segments: 25.6 µs before, 19.4 µs after.</desc>
+  <style>
+    .bg { fill: #ffffff; }
+    .t { font: 600 20px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #1f2328; }
+    .h { font: 600 13px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #1f2328; }
+    .s { font: 13px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #1f2328; }
+    .m { font: 13px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #59636e; }
+    .grid { stroke: #d0d7de; stroke-width: 1; }
+    .link { stroke: #8c959f; stroke-width: 2; }
+    .before { fill: #59636e; stroke: #ffffff; stroke-width: 2; }
+    .after { fill: #0969da; stroke: #ffffff; stroke-width: 2; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0d1117; }
+      .t, .h, .s { fill: #e6edf3; }
+      .m { fill: #9198a1; }
+      .grid { stroke: #30363d; }
+      .link { stroke: #6e7681; }
+      .before { fill: #9198a1; stroke: #0d1117; }
+      .after { fill: #4493f8; stroke: #0d1117; }
+    }
+  </style>
+  <rect class="bg" width="960" height="560"/>
+  <text class="t" x="24" y="36">Time for one read call, before and after, by log</text>
+  <text class="m" x="24" y="60">The median time of one call that reads 64 records. Each step of the scale is 10 times more. Left is faster.</text>
+  <circle class="before" cx="30" cy="82" r="6"/><text class="m" x="42" y="86.5">before</text>
+  <circle class="after" cx="108" cy="82" r="6"/><text class="m" x="120" y="86.5">after</text>
+  <line class="grid" x1="340.0" y1="122" x2="340.0" y2="552"/>
+  <text class="m" x="340.0" y="114" text-anchor="middle">1 µs</text>
+  <line class="grid" x1="506.7" y1="122" x2="506.7" y2="552"/>
+  <text class="m" x="506.7" y="114" text-anchor="middle">10 µs</text>
+  <line class="grid" x1="673.3" y1="122" x2="673.3" y2="552"/>
+  <text class="m" x="673.3" y="114" text-anchor="middle">100 µs</text>
+  <line class="grid" x1="840.0" y1="122" x2="840.0" y2="552"/>
+  <text class="m" x="840.0" y="114" text-anchor="middle">1,000 µs</text>
+  <text class="h" x="24" y="151.5">Scan</text>
+  <text class="s" x="40" y="181.5">7 segments</text>
+  <line class="link" x1="716.8" y1="177.0" x2="397.1" y2="177.0"/>
+  <circle class="before" cx="716.8" cy="177.0" r="6"/>
+  <text class="m" x="728.8" y="181.5" text-anchor="start">182.2 µs</text>
+  <circle class="after" cx="397.1" cy="177.0" r="6"/>
+  <text class="h" x="385.1" y="181.5" text-anchor="end">2.2 µs</text>
+  <text class="s" x="40" y="211.5">18 segments</text>
+  <line class="link" x1="718.8" y1="207.0" x2="397.1" y2="207.0"/>
+  <circle class="before" cx="718.8" cy="207.0" r="6"/>
+  <text class="m" x="730.8" y="211.5" text-anchor="start">187.3 µs</text>
+  <circle class="after" cx="397.1" cy="207.0" r="6"/>
+  <text class="h" x="385.1" y="211.5" text-anchor="end">2.2 µs</text>
+  <text class="s" x="40" y="241.5">43 segments</text>
+  <line class="link" x1="720.4" y1="237.0" x2="397.1" y2="237.0"/>
+  <circle class="before" cx="720.4" cy="237.0" r="6"/>
+  <text class="m" x="732.4" y="241.5" text-anchor="start">191.5 µs</text>
+  <circle class="after" cx="397.1" cy="237.0" r="6"/>
+  <text class="h" x="385.1" y="241.5" text-anchor="end">2.2 µs</text>
+  <text class="s" x="40" y="271.5">199 segments</text>
+  <line class="link" x1="720.9" y1="267.0" x2="397.1" y2="267.0"/>
+  <circle class="before" cx="720.9" cy="267.0" r="6"/>
+  <text class="m" x="732.9" y="271.5" text-anchor="start">192.8 µs</text>
+  <circle class="after" cx="397.1" cy="267.0" r="6"/>
+  <text class="h" x="385.1" y="271.5" text-anchor="end">2.2 µs</text>
+  <text class="s" x="40" y="301.5">1,000 callers, 108 segments</text>
+  <line class="link" x1="622.7" y1="297.0" x2="403.4" y2="297.0"/>
+  <circle class="before" cx="622.7" cy="297.0" r="6"/>
+  <text class="m" x="634.7" y="301.5" text-anchor="start">49.7 µs</text>
+  <circle class="after" cx="403.4" cy="297.0" r="6"/>
+  <text class="h" x="391.4" y="301.5" text-anchor="end">2.4 µs</text>
+  <text class="s" x="40" y="331.5">One-record groups, 20 segments</text>
+  <line class="link" x1="570.6" y1="327.0" x2="505.9" y2="327.0"/>
+  <circle class="before" cx="570.6" cy="327.0" r="6"/>
+  <text class="m" x="582.6" y="331.5" text-anchor="start">24.2 µs</text>
+  <circle class="after" cx="505.9" cy="327.0" r="6"/>
+  <text class="h" x="493.9" y="331.5" text-anchor="end">9.9 µs</text>
+  <text class="h" x="24" y="361.5">Random read</text>
+  <text class="s" x="40" y="391.5">7 segments</text>
+  <line class="link" x1="725.2" y1="387.0" x2="668.5" y2="387.0"/>
+  <circle class="before" cx="725.2" cy="387.0" r="6"/>
+  <text class="m" x="737.2" y="391.5" text-anchor="start">204.7 µs</text>
+  <circle class="after" cx="668.5" cy="387.0" r="6"/>
+  <text class="h" x="656.5" y="391.5" text-anchor="end">93.5 µs</text>
+  <text class="s" x="40" y="421.5">18 segments</text>
+  <line class="link" x1="728.3" y1="417.0" x2="675.3" y2="417.0"/>
+  <circle class="before" cx="728.3" cy="417.0" r="6"/>
+  <text class="m" x="740.3" y="421.5" text-anchor="start">213.8 µs</text>
+  <circle class="after" cx="675.3" cy="417.0" r="6"/>
+  <text class="h" x="663.3" y="421.5" text-anchor="end">102.8 µs</text>
+  <text class="s" x="40" y="451.5">43 segments</text>
+  <line class="link" x1="729.0" y1="447.0" x2="679.0" y2="447.0"/>
+  <circle class="before" cx="729.0" cy="447.0" r="6"/>
+  <text class="m" x="741.0" y="451.5" text-anchor="start">215.9 µs</text>
+  <circle class="after" cx="679.0" cy="447.0" r="6"/>
+  <text class="h" x="667.0" y="451.5" text-anchor="end">108.2 µs</text>
+  <text class="s" x="40" y="481.5">199 segments</text>
+  <line class="link" x1="729.6" y1="477.0" x2="685.8" y2="477.0"/>
+  <circle class="before" cx="729.6" cy="477.0" r="6"/>
+  <text class="m" x="741.6" y="481.5" text-anchor="start">217.5 µs</text>
+  <circle class="after" cx="685.8" cy="477.0" r="6"/>
+  <text class="h" x="673.8" y="481.5" text-anchor="end">118.8 µs</text>
+  <text class="s" x="40" y="511.5">1,000 callers, 108 segments</text>
+  <line class="link" x1="629.3" y1="507.0" x2="592.4" y2="507.0"/>
+  <circle class="before" cx="629.3" cy="507.0" r="6"/>
+  <text class="m" x="641.3" y="511.5" text-anchor="start">54.4 µs</text>
+  <circle class="after" cx="592.4" cy="507.0" r="6"/>
+  <text class="h" x="580.4" y="511.5" text-anchor="end">32.7 µs</text>
+  <text class="s" x="40" y="541.5">One-record groups, 20 segments</text>
+  <line class="link" x1="574.7" y1="537.0" x2="554.6" y2="537.0"/>
+  <circle class="before" cx="574.7" cy="537.0" r="6"/>
+  <text class="m" x="586.7" y="541.5" text-anchor="start">25.6 µs</text>
+  <circle class="after" cx="554.6" cy="537.0" r="6"/>
+  <text class="h" x="542.6" y="541.5" text-anchor="end">19.4 µs</text>
+</svg>
