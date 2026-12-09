@@ -2,7 +2,7 @@
 
 Question: the owner asked for reads and appends ten times faster. How much faster are they at the change than at `c4f6c0e`, and what limits each?
 
-**Reads: ten times and more for a reader that pages through large groups, 1.8 to 5.6 times for the other shapes, and no change for one record of the newest segment. Appends: no.** On this Mac a group's flush is 3.9 ms, and the flushes are 69% of an append run. An acknowledgment waits for that flush (I1), so no change to the code can give ten times. The changes cut the writer's processor time for each group, which shows only where the flush costs nothing or a segment holds very many streams.
+**Reads: ten times and more for a reader that pages through groups of about 700 KB or more, 9 times through the smaller groups of 1,000 callers, 1.6 to 5.6 times for the other shapes, and no change for one record of the newest segment. Appends: no.** On this Mac a group's flush is 3.9 ms, and the flushes are 69% of an append run. An acknowledgment waits for that flush (I1), so no change to the code can give ten times. The changes cut the writer's processor time for each group, which shows only where the flush costs nothing or a segment holds very many streams.
 
 ## What ran
 
@@ -96,6 +96,81 @@ What each change does:
 - **One record of the newest segment** was one small read of a dense table before, and still is.
 
 What is left. `big, scan, 1,000` runs at 12.2 million records/s, 82 ns for each record. A `Record` owns its stream id, key and payload, so each record costs three allocations and its copies. That is the floor of `read` as [api.md](../../architecture/api.md) declares it, for every row at 100 and 1,000 records. A read that lends records from the frame would remove it, as a new public signature (ADR 0074, Option D). A random read of one record is bounded by its frame's read and CRC, which only a CRC for each record, a new format version, would remove.
+
+## The issue 177 workload
+
+Until this change, the repository's README took its reader rows from the [issue 177 record](../issue177/README.md). So that record's driver ran again, on the read path as it is now. [issue177/run.sh](../issue177/run.sh) builds each log, seals it, and reads it with a build of each commit: one reader on a `LogReader`, 64 records a call, for 10 s, three rounds in a shuffled order. Each cell is the median of the three rounds with their range, from the driver's `READ` lines. The driver's `summarize.py` judges ADR 0069 against a build from before that ADR, so its verdict line does not apply to these builds and is not used.
+
+- **Before:** `c4f6c0e`. **After:** `47c650f`, the change as merged ([#216](https://github.com/ironflowx/segment-log/pull/216)).
+- **The 1,000-caller log** needs the fix of [#219](https://github.com/ironflowx/segment-log/pull/219). Many sessions build this log, so its sealed segments hold close frames after group frames longer than 64 KiB, and a `read` by either commit fails there with `Corrupt`. Its rows compare `c4f6c0e` with that fix applied to `view.rs`, a local commit that is not in the repository, against `2a3a59f`, the head of #219: the code of `47c650f` and the fix.
+- **Host:** the Mac above, 2026-12-09, with the logs on APFS on an external Samsung PSSD P7, firmware SXGD0PCQ, the drive of the issue 177 record.
+- **Disturbance:** the host was not isolated. An agent session ran git and file commands during the reads of the 7- to 199-segment logs, nothing during the reads of the one-record log, and one short script during the first round of the 1,000-caller log. Load averages were not recorded.
+
+```sh
+# Stopped at the 1,000-caller log with the Corrupt above. Its first four logs are the rows below.
+CASES="s7:1500000 s18:4000000 s43:10000000 s200:46500000 callers:100 single:254000" CALLER_SECONDS=15 \
+  bash docs/evidence/issue177/run.sh OUTPUT_DIRECTORY 3 10 c4f6c0e
+CASES="single:254000" bash docs/evidence/issue177/run.sh OUTPUT_DIRECTORY 3 10 c4f6c0e
+# From the head of #219. BEFORE is the local commit of c4f6c0e with the fix.
+CASES="callers:100" CALLER_SECONDS=15 bash docs/evidence/issue177/run.sh OUTPUT_DIRECTORY 3 10 BEFORE
+```
+
+The logs, whose shapes the issue 177 record describes:
+
+| Log | Records | Segments | Group frames | Size | Share in the page cache after the runs |
+|---|---|---|---|---|---|
+| 7 segments | 1,500,000 | 7 | 651 | 0.46 GB | 1.00 |
+| 18 segments | 4,000,000 | 18 | 1,717 | 1.22 GB | 1.00 |
+| 43 segments | 10,000,000 | 43 | 4,223 | 3.06 GB | 1.00 |
+| 199 segments | 46,500,000 | 199 | 19,363 | 14.27 GB | 0.79 |
+| 1,000 callers | 24,123,114 | 108 | 45,743 | 7.69 GB | 1.00 |
+| One-record groups | 254,000 | 20 | 254,000 | 0.09 GB | 1.00 |
+
+Records per second:
+
+| Log, read | Before | After | After against before |
+|---|---|---|---|
+| 7 segments, scan | 406,482 (401,843–407,359) | 11,986,332 (11,952,956–12,293,371) | 29.5× |
+| 7 segments, random read | 354,959 (350,233–358,129) | 768,523 (764,437–772,494) | 2.17× |
+| 18 segments, scan | 396,724 (395,995–398,352) | 12,019,472 (11,865,691–12,057,363) | 30.3× |
+| 18 segments, random read | 342,748 (337,076–342,749) | 689,715 (685,521–691,010) | 2.01× |
+| 43 segments, scan | 393,993 (390,703–394,096) | 12,009,621 (11,931,553–12,024,251) | 30.5× |
+| 43 segments, random read | 336,900 (333,957–338,882) | 652,399 (650,803–654,059) | 1.94× |
+| 199 segments, scan | 384,121 (382,820–384,196) | 8,362,686 (7,468,765–8,400,472) | 21.8× |
+| 199 segments, random read | 256,730 (255,628–256,863) | 399,662 (388,961–406,127) | 1.56× |
+| 1,000 callers, 108 segments, scan | 1,207,595 (1,200,686–1,208,564) | 10,838,483 (10,804,166–10,888,331) | 8.98× |
+| 1,000 callers, 108 segments, random read | 1,104,023 (1,101,029–1,111,356) | 1,854,136 (1,842,121–1,867,028) | 1.68× |
+| One-record groups, 20 segments, scan | 1,192,964 (1,187,623–1,202,581) | 4,968,743 (4,887,228–5,111,715) | 4.17× |
+| One-record groups, 20 segments, random read | 1,171,508 (1,168,657–1,194,768) | 3,215,489 (3,179,349–3,251,114) | 2.74× |
+
+Microseconds for one call, p50 and p99:
+
+| Log | Read | Before p50 | After p50 | Before p99 | After p99 |
+|---|---|---|---|---|---|
+| 7 segments | Scan | 182.2 (181.3–183.2) | 2.2 (2.2–2.2) | 211.7 (210.3–212.9) | 94.1 (93.3–94.2) |
+| 7 segments | Random read | 204.7 (202.1–207.0) | 93.5 (93.2–93.8) | 294.8 (292.4–298.5) | 134.9 (134.2–135.3) |
+| 18 segments | Scan | 187.3 (187.2–187.5) | 2.2 (2.2–2.3) | 215.2 (213.0–220.8) | 100.1 (99.6–100.2) |
+| 18 segments | Random read | 213.8 (213.5–217.0) | 102.8 (102.7–103.1) | 299.0 (297.8–303.7) | 145.0 (144.5–145.9) |
+| 43 segments | Scan | 191.5 (191.4–192.0) | 2.2 (2.2–2.2) | 217.9 (216.8–220.9) | 101.1 (101.0–101.4) |
+| 43 segments | Random read | 215.9 (214.3–217.6) | 108.2 (107.8–108.5) | 309.9 (308.3–312.6) | 153.4 (152.6–153.9) |
+| 199 segments | Scan | 192.8 (192.5–193.5) | 2.2 (2.2–2.3) | 228.2 (224.8–232.9) | 116.5 (116.1–193.2) |
+| 199 segments | Random read | 217.5 (215.7–218.5) | 118.8 (118.2–120.2) | 649.3 (644.9–656.1) | 544.2 (543.4–559.0) |
+| 1,000 callers, 108 segments | Scan | 49.7 (49.5–50.1) | 2.4 (2.4–2.4) | 89.8 (89.8–90.4) | 28.8 (28.8–29.0) |
+| 1,000 callers, 108 segments | Random read | 54.4 (54.0–54.5) | 32.7 (32.5–32.9) | 95.4 (95.2–95.5) | 51.4 (51.2–51.6) |
+| One-record groups, 20 segments | Scan | 24.2 (24.2–24.2) | 9.9 (9.5–10.1) | 568.8 (566.7–574.5) | 18.3 (18.2–18.4) |
+| One-record groups, 20 segments | Random read | 25.6 (25.5–25.7) | 19.4 (19.3–19.7) | 571.0 (561.5–573.9) | 29.8 (29.7–30.0) |
+
+![The p50 of one read call of 64 records before and after the change, for each log of the table above, on a scale where each step is 10 times more. Scans fall from about 190 to 2.2 microseconds on the four logs of large groups, from 49.7 to 2.4 on the 1,000-caller log and from 24.2 to 9.9 on one-record groups. Random reads fall by about half on every log.](../../images/read-times-by-log.svg)
+
+[chart.py](chart.py) draws this image, and the one in the repository's README, from the p50 columns of the table above. `scripts/test_measured_read_chart.py` fails when an image and the table differ.
+
+What the rows say:
+
+- **Scans** gain 21.8 to 30.5 times on the four logs of large groups and 8.98 times on the 1,000-caller log, whose groups are smaller. This is the held frame. At 64 records a call, most calls go on inside the frame that the call before read, so the p50 is a call that reads no storage. The p99 is a call that reads a frame.
+- **Random reads** gain 1.56 to 2.74 times. Each call still reads, checks and decodes a frame, as in the rows above.
+- **The 43-segment rows before the change** are close to the issue 177 record's rows after ADR 0069 on this drive: 191.5 µs against 191 µs for a scan, and 215.9 µs against 209 µs for a random read. So the two records join.
+- **The 199-segment log** is the one log that the page cache did not hold in full, so some of its reads waited for the drive. Its scan gains least among the logs of large groups, and its random p99 stays above 0.5 ms.
+- **One-record groups:** the p99 falls from 568.8 to 18.3 µs for a scan, and from 571.0 to 29.8 µs for a random read. This record did not trace which step the slow calls waited on before the change.
 
 ## Appends on the drive
 
@@ -211,6 +286,7 @@ Ten times on a drive needs a flush ten times shorter, or an acknowledgment befor
 On the M4 Mac, with each log in the page cache:
 
 - **Reads.** A reader that pages through 1 MiB groups is 19.6 times faster at 100 records a call and 795 times at 1 record a call. Scans of 1,000 records a call, random reads, and reads of one-record groups gain 1.8 to 5.6 times. One record of the newest segment costs what it did. Ten times is met for the paged scans only. What remains is `read`'s owned records, 82 ns each, and one CRC for each frame; neither moves without a new signature or a new format version.
+- **The issue 177 workload.** Through `LogReader` at 64 records a call, with the logs on an external Samsung PSSD P7, a scan is 21.8 to 30.5 times faster on logs of large groups, 8.98 times on a 1,000-caller log and 4.17 times on one-record groups. Random reads gain 1.56 to 2.74 times. The 1,000-caller rows hold with the fix of [#219](https://github.com/ironflowx/segment-log/pull/219); without it neither build reads that log.
 - **Appends.** No measured change on this drive at 1, 16 or 1,000 callers, closed loop or paced. Ten times is not met, and no change to the code can meet it here under I1: the flush is 69% of the run.
 - **The writer's processor time.** Without the flush, a pipelined build is 1.19 times faster, and groups over 100,000 streams are 3.36 times faster.
 
