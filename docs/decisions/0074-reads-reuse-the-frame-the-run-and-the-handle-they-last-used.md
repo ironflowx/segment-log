@@ -28,7 +28,7 @@ These facts are fixed:
 - `read` returns `Vec<Record>`, and a `Record` owns its stream id, key and payload. The signature is public API under [ADR 0064](0064-the-0-1-compatibility-promise.md).
 - Format version 3 has one CRC per frame. A CRC per record is a new format version, which is a one-way door for 0.1.x builds.
 - A group frame below the watermark never changes. The log appends, and it truncates only at open, before any view exists.
-- A frame body is at most 16 MiB, and at most `group_byte_cap` for a group, 1 MiB by default ([format.md](../architecture/format.md#limits)).
+- A group body is at most 8 MiB ([format.md](../architecture/format.md#limits)), and at most `group_byte_cap` in a log's own groups, 1 MiB by default.
 - A log must run under a small descriptor limit. `a_log_of_many_segments_runs_under_a_small_open_file_limit` runs 100 segments under `ulimit -n 32`, and open's key filter loaders each hold a handle then.
 - `SegmentLog` and each `LogReader` have their own view ([ADR 0069](0069-reads-keep-sparse-frame-tables-under-a-byte-budget.md)).
 
@@ -69,7 +69,7 @@ We will build Option B.
 
 **The held frame.** A view holds at most one group frame. "Held" is this ADR's word; a "kept frame" stays what ADR 0069 made it, a frame with an entry in a sparse table. When a `read` takes records from a frame that it read alone, and stops before that frame's last record, the view holds the frame: its bytes, whose CRC the `read` checked, and the byte position of each record in them. A `read` whose next frame is the held one, by segment and position, takes its records from the held bytes. It makes no storage read, checks no CRC, and decodes only the records it returns. Another frame replaces the held one only when a later `read` stops inside that other frame. Nothing else drops it while the view lives.
 
-A frame "read alone" is a kept frame of a sealed segment's table, a frame that runs past its window, or a frame of the newest segment that is not part of a run. A frame that a `read` decodes from a window or a run is not held: its read is at most 64 KiB already.
+A frame "read alone" is a kept frame of a sealed segment's table, a frame that runs past its window, or a frame of the newest segment that is not part of a run. A frame that a `read` decodes from a window or a run is not held: its read is at most 64 KiB already. A `read` that takes the held frame as the first frame of a run reads it again with the run.
 
 **Runs.** In the newest segment, a `read` takes group frames that follow one another, and that end within 64 KiB (`WALK_CHUNK`) of the first one's start, with one storage read. It checks each frame's CRC, base offset and record count as before. A short read fails at the first frame it cuts, with `Corrupt`, as a short read of one frame does.
 
@@ -77,7 +77,7 @@ A frame "read alone" is a kept frame of a sealed segment's table, a frame that r
 
 **Damage.** A held frame was valid when the view checked it. While the view holds it, a `read` from it returns those records even if the bytes on storage have changed since. Once another frame has replaced it, the next `read` of the damaged frame fails with `ReadError::Corrupt`, as today. Reads served from the page cache already behave this way for damage below the cache.
 
-**Memory.** A view holds at most one frame between reads: `group_byte_cap` bytes for a log with the default options, 16 MiB at the format's limit, plus 4 bytes for each record in the frame. A `read` allocated the frame's bytes before this change too; they now outlive the call. The frame is outside the frame tables' budget.
+**Memory.** A view holds at most one frame between reads: 1 MiB with the default `group_byte_cap`, 8 MiB at the format's group body limit, plus 4 bytes for each record in the frame. A `read` allocated the frame's bytes before this change too; they now outlive the call. The frame is outside the frame tables' budget.
 
 **Done when.** The [record](../evidence/read-write-speed/README.md) reads one log of 1 MiB groups, one of one-record groups in sealed segments and one of one-record groups in the newest segment, at `c4f6c0e` and at the change, on one host, scanning and at random, with 1, 100 and 1,000 records per call. It passes when:
 
@@ -104,10 +104,11 @@ We chose this because the cost it removes is the one a caller cannot avoid: the 
 Scenarios on simulated storage in `segment-log-core/src/acceptance/summary_open.rs`, each written to fail at `c4f6c0e`:
 
 - `a_reader_that_pages_through_a_group_reads_its_frame_once` (`READ-BOUNDED`): pages of 3 through a group of 8 make one lookup read in a sealed segment and one in the newest, and a read of a frame other than the held one reads it again.
-- `a_read_of_small_groups_in_the_newest_segment_makes_one_lookup_read` (`READ-BOUNDED`): five one-record groups cost one lookup read.
+- `a_read_of_small_groups_in_the_newest_segment_makes_one_lookup_read` (`READ-BOUNDED`): one-record groups share one lookup read, also for a read that starts and stops between them and across a close frame, and a segment cut inside a group fails the read with `Corrupt` at that group.
 - `a_held_frame_hides_later_damage_until_another_frame_replaces_it` (`READ-BOUNDED`): the damage rule above.
+- `a_held_frame_serves_reads_after_its_segment_rolls` (`READ-BOUNDED`): a roll leaves the frame at its position, so the held frame still serves it.
 
-`reads_keep_a_bounded_number_of_frame_tables` still asserts ADR 0069's counts. The seeded oracle check in `segment-log-core/src/acceptance/seeded.rs` compares random reads with the oracle.
+`reads_keep_a_bounded_number_of_frame_tables` still asserts ADR 0069's counts. The seeded oracle check in `segment-log-core/src/acceptance/seeded.rs` compares random reads with the oracle on the log that is still written to, then on the sealed log and on a `LogReader`.
 
 For the handles: `a_read_after_a_file_is_replaced_reads_the_replacement` in `segment-log-core/src/storage/tests.rs` runs on real and simulated storage, and `a_log_of_many_segments_runs_under_a_small_open_file_limit` in `segment-log-core/tests/real_storage.rs` holds the descriptor bound. No test counts `open` calls; the record measures them as time.
 
@@ -117,5 +118,5 @@ The record holds the done-when checks.
 
 - Several readers page through one view at once and replace each other's frame. Then reopen Option C, or keep one frame for each reader.
 - A consumer needs scans faster than the copies allow. Then propose Option D.
-- A deployment runs with `group_byte_cap` near 16 MiB and many `LogReader`s, so that the held frames are a real memory cost.
+- A deployment runs with `group_byte_cap` near 8 MiB and many `LogReader`s, so that the held frames are a real memory cost.
 - A deployment's descriptor limit cannot spare 8 handles.
