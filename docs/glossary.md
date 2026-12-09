@@ -4,11 +4,12 @@ Use each term with this meaning only. If you need another meaning, use another w
 
 | Term | Meaning |
 | --- | --- |
-| **Segment log** | The whole component: one directory that holds one active segment and zero or more sealed segments. Do not call it "the WAL" or "the log file". |
+| **Segment log** | The whole component: one directory that holds one active segment, at most one rolled segment and zero or more sealed segments. Do not call it "the WAL" or "the log file". |
 | **Segment** | One append-only file in the directory. Its name is its base log offset. |
-| **Active segment** | The segment the writer appends to: the newest segment, unless that segment is sealed. It is the only segment recovery can truncate. |
-| **Sealed segment** | A segment that the writer no longer appends to. It is immutable. Recovery never truncates it. |
-| **Roll** | Stop appending to the active segment and create a new active segment. The old one becomes sealed. |
+| **Active segment** | The segment the writer appends group frames to: the newest segment, unless that segment is sealed. It is the only segment whose group frames recovery can truncate. |
+| **Rolled segment** | A segment that a roll ended and whose closing run is not durable yet. It takes no more group frames. At most one exists, the second-newest segment. A crash can leave one behind: the next writable open makes its closing run durable, and it can truncate a torn closing run but never a group frame ([ADR 0061](decisions/0061-a-sealer-thread-builds-the-key-frames-off-the-writer.md), [ADR 0073](decisions/0073-open-makes-the-second-newest-segments-closing-run-durable.md)). |
+| **Sealed segment** | A segment whose closing run is durable. It is immutable. Recovery never truncates it. |
+| **Roll** | Stop appending group frames to the active segment and create a new active segment. The old one becomes a rolled segment, and a sealed segment once its closing run is durable. |
 | **Seal (the log)** | The dispose path: stop admission, commit the last submits, write the footer, the seal frame and the locator, make them durable, close. A sealed log opens read-only. Different from a roll, which seals one segment and keeps the log open. |
 | **Record** | One event: stream id, stream revision, optional idempotency key, payload. |
 | **Submit** | One `append` call from a caller, holding one or more records. It is the atomic unit for new writes. A fully deduplicated retry confirms existing durable records and appends nothing ([ADR 0024](decisions/0024-fully-matching-retries-ignore-original-grouping.md)). |
@@ -40,13 +41,14 @@ Use each term with this meaning only. If you need another meaning, use another w
 | **Key index** | A frame that a roll writes after the key filter (from M4). It lists the segment's key hashes, sorted, each with the file position of the frame that holds its record. The writer reads one page of it after the key filter answers "maybe". |
 | **False hit** | A key filter "maybe", or a key index entry with the same hash, for a key that the record does not hold. The writer compares the key bytes, so a false hit is never a match. |
 | **Locator** | The last frame of a sealed segment (from M4). It holds the footer's file position, so that open can find the footer from the end of the file. |
+| **Closing run** | The frames that end a segment, after its last group frame or close frame: a key filter, a key index, a footer and a locator at a roll, or a footer, a seal frame and a locator when the log is sealed. They are valid only together ([format.md](architecture/format.md#rules-for-readers)). |
+| **Sealer** | The thread that builds a rolled segment's closing run and writes it, off the writer thread ([ADR 0061](decisions/0061-a-sealer-thread-builds-the-key-frames-off-the-writer.md), [ADR 0067](decisions/0067-the-sealer-writes-and-flushes-the-closing-run.md)). A task in a stepped log. It does not seal the log: the writer writes the closing run of a seal. |
 | **Log reader** | A read-only handle (`LogReader`) on a sealed log. It takes no lock and writes nothing. |
 | **Accept queue** | The bounded queue between callers and the writer thread. Its count limit and the admission byte budget can each cause a capacity refusal with `Full`. |
 | **Full** | An immediate refusal when a size-eligible request lacks current queue capacity or admission byte budget. It retains no reservation and appends nothing. |
 | **Tail map** | The in-memory map from stream id to the stream's latest revision and log offset. A cache. |
-| **Frame table** | The in-memory list of one sealed segment's group frames, with their positions and offsets. The first `read` that needs the segment builds it. The log keeps a [bounded number](architecture/api.md#opening-a-directory) of them and drops the least recently used. A cache. |
+| **Frame table** | The in-memory list of one sealed segment's kept frames: some of its group frames, at a fixed spacing of file position, with their positions and offsets ([ADR 0069](decisions/0069-reads-keep-sparse-frame-tables-under-a-byte-budget.md)). The first `read` that needs the segment builds it. The log keeps the tables under a [byte budget](architecture/api.md#opening-a-directory) and drops the least recently used. A cache. |
 | **Held frame** | The one group frame that a log, or a `LogReader`, keeps in memory after a `read` stopped inside it, so that the next `read` goes on without reading storage ([ADR 0074](decisions/0074-reads-reuse-the-frame-the-run-and-the-handle-they-last-used.md)). Not a kept frame, which is a frame with an entry in a frame table. A cache. |
-| **Sparse index** | A file that maps some log offsets to file positions in one segment. A cache. Not written yet. |
 | **Cache** | Any state that the log can rebuild by reading segments. A cache is never the only copy of a fact. |
 | **Volume** | Every layer that holds one log directory: the guest filesystem, the guest block device, the VMM, the host storage and the durable media. Its requirements are in [volume-requirements.md](architecture/volume-requirements.md). |
 | **Failure domain** | The failure events after which a volume still holds every acknowledged record. [ADR 0040](decisions/0040-volumes-meet-testable-minimum-requirements.md) sets the minimum, and each deployment declares the rest. |
@@ -80,7 +82,7 @@ one segment:
 │        │ (group) │ (group) │     │ filter │ index  │        │         │
 │log id  │ epoch   │ epoch   │     │        │        │streams │→ footer │
 └────────┴─────────┴─────────┴─────┴────────┴────────┴────────┴─────────┘
-                                   └──── only in a sealed segment ───────┘
+                                   └──── closing run (a roll's) ─────────┘
 the final segment of a sealed log ends: ... [ footer ][ seal ][ locator ]
                                             (no key frames)
 frame = length + CRC + body.  File position = a byte spot inside this file.
