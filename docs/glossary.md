@@ -45,6 +45,7 @@ Use each term with this meaning only. If you need another meaning, use another w
 | **Full** | An immediate refusal when a size-eligible request lacks current queue capacity or admission byte budget. It retains no reservation and appends nothing. |
 | **Tail map** | The in-memory map from stream id to the stream's latest revision and log offset. A cache. |
 | **Frame table** | The in-memory list of one sealed segment's group frames, with their positions and offsets. The first `read` that needs the segment builds it. The log keeps a [bounded number](architecture/api.md#opening-a-directory) of them and drops the least recently used. A cache. |
+| **Held frame** | The one group frame that a log, or a `LogReader`, keeps in memory after a `read` stopped inside it, so that the next `read` goes on without reading storage ([ADR 0074](decisions/0074-reads-reuse-the-frame-the-run-and-the-handle-they-last-used.md)). Not a kept frame, which is a frame with an entry in a frame table. A cache. |
 | **Sparse index** | A file that maps some log offsets to file positions in one segment. A cache. Not written yet. |
 | **Cache** | Any state that the log can rebuild by reading segments. A cache is never the only copy of a fact. |
 | **Volume** | Every layer that holds one log directory: the guest filesystem, the guest block device, the VMM, the host storage and the durable media. Its requirements are in [volume-requirements.md](architecture/volume-requirements.md). |
@@ -140,6 +141,7 @@ cache = anything the log can rebuild by reading segments
 ┌───────────────────────────────────────────────────────────┐
 │ tail map: stream id → latest revision, log offset         │
 │ frame table: per sealed segment, built on read, bounded   │
+│ held frame: the one frame a read last stopped inside      │
 │ key filters: one per sealed segment, loaded at open       │
 └───────────────────────────────────────────────────────────┘
 

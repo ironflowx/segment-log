@@ -8,6 +8,18 @@ pub(super) struct View {
     pub log_id: codec::LogId,
     pub published: Mutex<Published>,
     pub tables: Mutex<Tables>,
+    pub held: Mutex<Option<Arc<HeldFrame>>>,
+}
+
+/// The group frame that a read last stopped inside, with its CRC checked, so that the reads that
+/// go on from there read no storage and check no CRC (ADR 0074). A view holds one, of at most
+/// the group body limit.
+pub(super) struct HeldFrame {
+    segment: u64,
+    position: u64,
+    bytes: Vec<u8>,
+    /// The byte position of each record in `bytes`.
+    records: Vec<u32>,
 }
 
 #[derive(Default)]
@@ -325,15 +337,20 @@ impl GroupSpan {
 }
 
 impl Published {
+    /// Sets a stream's head. A known stream costs no copy of its id.
+    fn head(&mut self, stream: &[u8], revision: Revision, offset: LogOffset) {
+        let head = StreamHead { revision, offset };
+        match self.heads.get_mut(stream) {
+            Some(known) => *known = head,
+            None => {
+                self.heads.insert(stream.to_vec(), head);
+            }
+        }
+    }
+
     pub(super) fn publish(&mut self, span: GroupSpan, group: &codec::Group<'_>) {
         for (i, entry) in group.entries.iter().enumerate() {
-            self.heads.insert(
-                entry.stream.to_vec(),
-                StreamHead {
-                    revision: entry.revision,
-                    offset: group.base_offset + i as u64,
-                },
-            );
+            self.head(entry.stream, entry.revision, group.base_offset + i as u64);
         }
         self.watermark = span.end();
         self.newest.spans.push(span);
@@ -363,16 +380,7 @@ impl Published {
         epochs: RangeInclusive<u64>,
     ) {
         for tail in &footer.streams {
-            let head = StreamHead {
-                revision: tail.last_revision,
-                offset: tail.last_offset,
-            };
-            match self.heads.get_mut(tail.stream) {
-                Some(known) => *known = head,
-                None => {
-                    self.heads.insert(tail.stream.to_vec(), head);
-                }
-            }
+            self.head(tail.stream, tail.last_revision, tail.last_offset);
         }
         self.sealed.push(Arc::new(SealedSegment {
             base: summary.base,
@@ -429,12 +437,56 @@ impl View {
                 return Ok(records);
             }
         }
-        for span in &newest {
-            if self.collect(newest_base, span, from, max, &mut records)? {
+        let mut rest = newest.as_slice();
+        while let Some(first) = rest.first() {
+            // Small frames share one read of up to `WALK_CHUNK`, as a sealed segment's window does.
+            let run = 1 + rest[1..]
+                .iter()
+                .take_while(|span| {
+                    span.position + u64::from(span.length) - first.position <= WALK_CHUNK
+                })
+                .count();
+            let (frames, after) = rest.split_at(run);
+            rest = after;
+            let done = match frames {
+                [alone] => self.collect(newest_base, alone, from, max, &mut records)?,
+                _ => self.collect_run(newest_base, frames, from, max, &mut records)?,
+            };
+            if done {
                 return Ok(records);
             }
         }
         Ok(records)
+    }
+
+    /// Reads group frames of the newest segment that follow one another with one read.
+    fn collect_run(
+        &self,
+        segment: u64,
+        frames: &[GroupSpan],
+        from: u64,
+        max: usize,
+        records: &mut Vec<Record>,
+    ) -> Result<bool, ReadError> {
+        let (first, last) = (&frames[0], &frames[frames.len() - 1]);
+        let length = last.position + u64::from(last.length) - first.position;
+        let bytes = read_bytes(
+            self.storage.as_ref(),
+            &segment_path(&self.dir, segment),
+            Purpose::Lookup,
+            first.position,
+            length as usize,
+        )
+        .map_err(ReadError::Io)?;
+        for span in frames {
+            let at = (span.position - first.position) as usize;
+            // A short read leaves a frame cut or missing, and the frame's check reports it.
+            let frame = bytes.get(at..at + span.length as usize).unwrap_or_default();
+            if self.decode(segment, span, frame, from, max, records)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     fn spans(&self, segment: &SealedSegment) -> Result<Arc<[GroupSpan]>, ReadError> {
@@ -496,15 +548,67 @@ impl View {
         max: usize,
         records: &mut Vec<Record>,
     ) -> Result<bool, ReadError> {
-        let bytes = read_bytes(
-            self.storage.as_ref(),
-            &segment_path(&self.dir, segment),
-            Purpose::Lookup,
-            span.position,
-            span.length as usize,
-        )
-        .map_err(ReadError::Io)?;
-        self.decode(segment, span, &bytes, from, max, records)
+        let held = self.held.lock().unwrap().clone();
+        let frame = match held {
+            Some(held) if (held.segment, held.position) == (segment, span.position) => held,
+            _ => {
+                let bytes = read_bytes(
+                    self.storage.as_ref(),
+                    &segment_path(&self.dir, segment),
+                    Purpose::Lookup,
+                    span.position,
+                    span.length as usize,
+                )
+                .map_err(ReadError::Io)?;
+                let mut position = codec::ENVELOPE_LEN + codec::GROUP_HEADER_LEN;
+                let group = self.group(segment, span, &bytes)?;
+                let records = group.entries.iter().map(|entry| {
+                    let at = position as u32;
+                    position += entry.size();
+                    at
+                });
+                Arc::new(HeldFrame {
+                    segment,
+                    position: span.position,
+                    records: records.collect(),
+                    bytes,
+                })
+            }
+        };
+        let first = from.saturating_sub(span.base) as usize;
+        let entries = frame.records.get(first..).unwrap_or_default();
+        let entries = entries
+            .iter()
+            .map(|&at| codec::entry_at(&frame.bytes, at as usize));
+        let done = copy(span.base + first as u64, entries, max, records);
+        if records
+            .last()
+            .is_some_and(|last| last.offset + 1 < span.end())
+        {
+            *self.held.lock().unwrap() = Some(frame);
+        }
+        Ok(done)
+    }
+
+    /// Decodes a group frame, and checks it against its span.
+    fn group<'a>(
+        &self,
+        segment: u64,
+        span: &GroupSpan,
+        bytes: &'a [u8],
+    ) -> Result<codec::Group<'a>, ReadError> {
+        let corrupt = ReadError::Corrupt {
+            segment,
+            position: span.position,
+        };
+        match codec::decode(&self.log_id, bytes).map(codec::Frame::into_group) {
+            Ok(Some(group))
+                if group.base_offset == span.base && group.entries.len() == span.count as usize =>
+            {
+                Ok(group)
+            }
+            _ => Err(corrupt),
+        }
     }
 
     fn decode(
@@ -516,32 +620,33 @@ impl View {
         max: usize,
         records: &mut Vec<Record>,
     ) -> Result<bool, ReadError> {
-        let corrupt = || ReadError::Corrupt {
-            segment,
-            position: span.position,
-        };
-        let group = codec::decode(&self.log_id, bytes)
-            .ok()
-            .and_then(codec::Frame::into_group)
-            .ok_or_else(corrupt)?;
-        if group.base_offset != span.base || group.entries.len() != span.count as usize {
-            return Err(corrupt());
-        }
-        for (i, entry) in group.entries.into_iter().enumerate() {
-            let offset = group.base_offset + i as u64;
-            if offset >= from {
-                records.push(Record {
-                    offset,
-                    stream: entry.stream.to_vec(),
-                    revision: entry.revision,
-                    key: entry.key.map(<[u8]>::to_vec),
-                    payload: entry.payload.to_vec(),
-                });
-                if records.len() == max {
-                    return Ok(true);
-                }
-            }
-        }
-        Ok(false)
+        let group = self.group(segment, span, bytes)?;
+        let first = from.saturating_sub(span.base);
+        let entries = group.entries.into_iter().skip(first as usize);
+        Ok(copy(span.base + first, entries, max, records))
     }
+}
+
+/// Copies records that follow one another from `offset` on, and returns whether `records` holds
+/// `max`.
+fn copy<'a>(
+    offset: u64,
+    entries: impl Iterator<Item = codec::Entry<'a>>,
+    max: usize,
+    records: &mut Vec<Record>,
+) -> bool {
+    // Not `(offset..).zip`: an open range steps past the last offset, which can be `u64::MAX`.
+    for (i, entry) in entries.enumerate() {
+        records.push(Record {
+            offset: offset + i as u64,
+            stream: entry.stream.to_vec(),
+            revision: entry.revision,
+            key: entry.key.map(<[u8]>::to_vec),
+            payload: entry.payload.to_vec(),
+        });
+        if records.len() == max {
+            return true;
+        }
+    }
+    false
 }

@@ -26,7 +26,7 @@ All ADRs are `Proposed` until the owner accepts them. A Proposed ADR is still th
 
 - **Invariants I1–I10 in [overview.md](docs/architecture/overview.md#invariants) must hold.** Never add an exception for one test or one path. If a design cannot satisfy them, change the design or write an ADR.
 - **The milestone order was a gate.** Any new milestone still waits for the "done when" check of the one before it.
-- **Write path:** one writer thread. No async runtime, no SQL, no protobuf. No `unsafe` without an ADR ([0058](docs/decisions/0058-one-server-process-serves-one-log.md) covers the server's `libc` calls).
+- **Write path:** one writer thread. No async runtime, no SQL, no protobuf. No `unsafe` without an ADR ([0058](docs/decisions/0058-one-server-process-serves-one-log.md) covers the server's `libc` calls, [0075](docs/decisions/0075-crc-32c-uses-the-processors-instruction-behind-one-unsafe-call.md) the core's CRC instruction).
 - **Dependencies:** `segment-log-core` uses only `std`. A new runtime dependency there needs an ADR ([0012](docs/decisions/0012-no-log-crate-dependency.md)). Dev-dependencies are fine.
 - **File I/O** in the core goes through the storage trait, so that the crash tests can simulate it ([testing.md](docs/architecture/testing.md)).
 - **Never retry an `fsync`** after it returns an error. Poison the writer ([0004](docs/decisions/0004-io-errors-poison-the-writer.md)). The retry on `EINTR` inside `std` does not count, because that call did not complete.

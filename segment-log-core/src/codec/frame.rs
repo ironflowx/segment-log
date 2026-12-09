@@ -39,6 +39,13 @@ pub(crate) struct Entry<'a> {
     pub revision: u64,
 }
 
+impl Entry<'_> {
+    /// The bytes the record takes in a group body.
+    pub(crate) fn size(&self) -> usize {
+        16 + self.stream.len() + self.key.map_or(0, <[u8]>::len) + self.payload.len()
+    }
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Group<'a> {
     pub epoch: u64,
@@ -396,34 +403,47 @@ fn decode_group<'a>(
     let append_time = c.u64()?;
     let mut entries = Vec::with_capacity(count);
     for _ in 0..count {
-        let stream_len = c.u16()? as usize;
-        let key_len = c.u16()? as usize;
-        let payload_len = c.u32()? as usize;
-        let revision = c.u64()?;
-        if !(1..=STREAM_LEN_MAX).contains(&stream_len) {
-            return Err(Error::Stream);
-        }
-        if key_len > KEY_LEN_MAX {
-            return Err(Error::Key);
-        }
-        let stream = c.take(stream_len)?;
-        let key = if key_len == 0 {
-            None
-        } else {
-            Some(c.take(key_len)?)
-        };
-        let payload = c.take(payload_len)?;
-        entries.push(Entry {
-            stream,
-            key,
-            payload,
-            revision,
-        });
+        entries.push(entry(c)?);
     }
     if c.position != c.bytes.len() {
         return Err(Error::Length);
     }
     Ok((append_time, entries))
+}
+
+fn entry<'a>(c: &mut Cursor<'a>) -> Result<Entry<'a>, Error> {
+    let stream_len = c.u16()? as usize;
+    let key_len = c.u16()? as usize;
+    let payload_len = c.u32()? as usize;
+    let revision = c.u64()?;
+    if !(1..=STREAM_LEN_MAX).contains(&stream_len) {
+        return Err(Error::Stream);
+    }
+    if key_len > KEY_LEN_MAX {
+        return Err(Error::Key);
+    }
+    let stream = c.take(stream_len)?;
+    let key = if key_len == 0 {
+        None
+    } else {
+        Some(c.take(key_len)?)
+    };
+    let payload = c.take(payload_len)?;
+    Ok(Entry {
+        stream,
+        key,
+        payload,
+        revision,
+    })
+}
+
+/// The record at byte `position` of a group frame that `decode` accepted.
+pub(crate) fn entry_at(frame: &[u8], position: usize) -> Entry<'_> {
+    let mut cursor = Cursor {
+        bytes: frame,
+        position,
+    };
+    entry(&mut cursor).expect("decode accepted the frame")
 }
 
 fn decode_footer<'a>(c: &mut Cursor<'a>, size: usize, count: u32) -> Result<Footer<'a>, Error> {

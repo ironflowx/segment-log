@@ -8,12 +8,19 @@ use std::{
 #[derive(Default)]
 pub(crate) struct Real {
     written: Mutex<Option<(PathBuf, Arc<File>)>>,
+    /// Read-only handles of the files that lookups read last, most recent last, so that a read
+    /// of a sealed segment costs no `open`.
+    read: Mutex<Vec<(PathBuf, Arc<File>)>>,
 }
+/// Enough for a reader in each of several segments, and small beside a 32-descriptor limit.
+const READ_HANDLES: usize = 8;
 impl Real {
-    // Only the file being changed keeps a handle, so open handles do not grow with the
-    // segment count. A failed flush must surface on the handle that wrote the bytes
-    // (ADR 0004), and the writer changes another file only after this one's last flush
-    // succeeded. The lock covers only the handle lookup, so a read never waits for a flush.
+    // Only the file being changed keeps a write handle, and lookups keep at most `READ_HANDLES`
+    // read handles, so open handles do not grow with the segment count. Open's reads keep none:
+    // its threads each hold a handle already, and a log may run under a small descriptor limit.
+    // A failed flush must surface on the handle that wrote the bytes (ADR 0004), and the writer
+    // changes another file only after this one's last flush succeeded. The locks cover only the
+    // handle lookups, so a read never waits for a flush.
     // Reads are positioned and leave the file cursor alone. Only one thread at a time
     // moves it: `open` during recovery, then the writer thread.
     fn with_written<T>(
@@ -37,6 +44,7 @@ impl Real {
     fn with_readable<T>(
         &self,
         path: &Path,
+        keep: bool,
         f: impl FnOnce(&File) -> io::Result<T>,
     ) -> io::Result<T> {
         let cached = match &*self.written.lock().unwrap() {
@@ -45,8 +53,33 @@ impl Real {
         };
         match cached {
             Some(file) => f(&file),
+            None if keep => {
+                let file = self.readable(path)?;
+                f(&file)
+            }
             None => f(&File::open(path)?),
         }
+    }
+    fn readable(&self, path: &Path) -> io::Result<Arc<File>> {
+        {
+            let mut read = self.read.lock().unwrap();
+            if let Some(at) = read.iter().position(|(kept, _)| kept == path) {
+                let kept = read.remove(at);
+                read.push(kept);
+                return Ok(read[read.len() - 1].1.clone());
+            }
+        }
+        // Opened outside the lock, so that one reader's open never holds up another's read. A
+        // reader that opened the path before a concurrent remove would keep the removed file's
+        // handle. Only recovery removes a file, before any lookup; a removal beside reads would
+        // need `Create` to drop the handle too.
+        let file = Arc::new(File::open(path)?);
+        let mut read = self.read.lock().unwrap();
+        if read.len() == READ_HANDLES {
+            read.remove(0);
+        }
+        read.push((path.to_owned(), file.clone()));
+        Ok(file)
     }
 }
 struct Guard(File);
@@ -70,7 +103,9 @@ impl Storage for Real {
                 *self.written.lock().unwrap() = Some((path, Arc::new(file)));
             }
             Op::Open => {
-                return self.with_readable(&path, |file| Ok(Value::Length(file.metadata()?.len())));
+                return self.with_readable(&path, false, |file| {
+                    Ok(Value::Length(file.metadata()?.len()))
+                });
             }
             Op::Append(bytes) => self.with_written(&path, |mut file| {
                 file.seek(SeekFrom::End(0))?;
@@ -81,7 +116,8 @@ impl Storage for Real {
                 file.write_all(&bytes)
             })?,
             Op::Read(pos, len) => {
-                return self.with_readable(&path, |file| {
+                let keep = matches!(call.purpose, Purpose::Lookup | Purpose::KeyIndex);
+                return self.with_readable(&path, keep, |file| {
                     let mut bytes = vec![0; len];
                     let mut used = 0;
                     while used < len {
@@ -105,6 +141,8 @@ impl Storage for Real {
                 if written.as_ref().is_some_and(|(cached, _)| *cached == path) {
                     *written = None;
                 }
+                // A kept handle would go on reading the removed file under a reused name.
+                self.read.lock().unwrap().retain(|(kept, _)| *kept != path);
             }
             Op::List => {
                 let mut names = fs::read_dir(path)?

@@ -1,6 +1,8 @@
 // The README is the crate's front page on docs.rs; its links are absolute so they resolve there.
 #![doc = include_str!("../README.md")]
-#![forbid(unsafe_code)]
+// `deny`, not `forbid`, for the one exception: `codec::crc::update` calls the CPU's CRC-32C
+// instruction (ADR 0075).
+#![deny(unsafe_code)]
 
 mod clock;
 mod codec;

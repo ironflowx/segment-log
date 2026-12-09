@@ -5,6 +5,10 @@ use crate::acceptance::support::bounded;
 fn call(s: &dyn Storage, path: &str, op: Op) -> Value {
     s.call(Call::new(path, Purpose::Open, op)).unwrap()
 }
+fn lookup(s: &dyn Storage, path: &str, length: usize) -> Value {
+    let read = Op::Read(0, length);
+    s.call(Call::new(path, Purpose::Lookup, read)).unwrap()
+}
 fn sequence(s: &dyn Storage, root: &str) -> Vec<Value> {
     let file = format!("{root}/a");
     let lock = format!("{root}/LOCK");
@@ -120,6 +124,40 @@ fn replacing_a_locked_file_does_not_reuse_its_lock() {
         replacement_lock_sequence(&sim, "/log");
         let (seed, trace) = sim.trace();
         assert_eq!(sim.image(), Sim::replay(seed, &trace).image());
+    });
+}
+
+fn replacement_read_sequence(s: &dyn Storage, root: &str) {
+    call(s, root, Op::CreateDir);
+    let (old, other) = (format!("{root}/a"), format!("{root}/b"));
+    call(s, &old, Op::Create);
+    call(s, &old, Op::Append(vec![1, 2, 3]));
+    // Another file takes the write handle, so the reads of the first open it to read.
+    call(s, &other, Op::Create);
+    assert_eq!(lookup(s, &old, 3), Value::Bytes(vec![1, 2, 3]));
+    call(s, &old, Op::Remove);
+    call(s, &old, Op::Create);
+    call(s, &old, Op::Append(vec![4, 5]));
+    call(s, &other, Op::Append(vec![6]));
+    assert_eq!(lookup(s, &old, 3), Value::Bytes(vec![4, 5]));
+    assert_eq!(call(s, &old, Op::Open), Value::Length(2));
+}
+
+/// Given a file that a lookup read, then unlinked and recreated at the same path
+/// When a lookup reads the path again after another file took the write handle
+/// Then both storage implementations return the replacement's bytes and length
+/// Cases: SIM-CONFORMANCE
+#[test]
+fn a_read_after_a_file_is_replaced_reads_the_replacement() {
+    bounded(|| {
+        let root = std::env::temp_dir().join(format!(
+            "segment-log-read-replacement-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        replacement_read_sequence(&Real::default(), root.to_str().unwrap());
+        std::fs::remove_dir_all(root).unwrap();
+        replacement_read_sequence(&Sim::new(1), "/log");
     });
 }
 
