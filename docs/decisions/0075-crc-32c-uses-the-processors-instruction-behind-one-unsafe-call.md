@@ -62,7 +62,7 @@ We will build Option B.
 
 **The path.** `codec::crc::update` asks `std` whether the processor has the feature (`is_aarch64_feature_detected!("crc")`, `is_x86_feature_detected!("sse4.2")`). If it has, it calls a function compiled for that feature, which feeds the register eight bytes at a time in three streams of 4,096 bytes and joins them as the table streams are joined. It ends with the tables for the last seven bytes at most. Without the feature, and on every other architecture, `update` runs the tables as before. `std` caches the detection, so the check is one load.
 
-**The `unsafe`.** Exactly one kind of `unsafe` block: the call from `update` into the function compiled for the feature, guarded by the detection on the line above it, with a `SAFETY` comment that says so. No pointer, no `transmute`, no unchecked index: the function takes a slice and uses safe chunking. The crate root changes from `#![forbid(unsafe_code)]` to `#![deny(unsafe_code)]`, and `codec` allows it for `mod crc` alone. Any other `unsafe` in the core still fails the build, and still needs its own ADR.
+**The `unsafe`.** Exactly one kind of `unsafe` block: the call from `update` into the function compiled for the feature, guarded by the detection on the line above it, with a `SAFETY` comment that says so. No pointer, no `transmute`, no unchecked index: the function takes a slice and uses safe chunking. The crate root changes from `#![forbid(unsafe_code)]` to `#![deny(unsafe_code)]`, and the one `allow` sits on `codec::crc::update`. Any other `unsafe` in the core still fails the build, and still needs its own ADR.
 
 **The reference.** The tables stay in the build on every target. A unit test compares `update` with the tables over lengths that cross both paths' stream sizes, from three starting registers. The format's check values in the `CODEC-GROUP` tests run through `update`, so they check the instruction on a host that has it.
 
@@ -74,9 +74,9 @@ We chose this because the instruction is in `std`, the one `unsafe` call has a g
 
 - Checking and encoding a frame cost less on every path: append, read, open's scan of the newest segment, the sealer and the key index.
 - The core has `unsafe` for the first time. A reviewer of any change to `codec/crc.rs` checks that every call into a feature function sits behind its detection.
-- `#![deny(unsafe_code)]` can be overridden by an `allow` in a module, where `forbid` could not. A new `allow(unsafe_code)` anywhere else needs an ADR, and review has to catch one.
+- `#![deny(unsafe_code)]` can be overridden by an `allow` on an item, where `forbid` could not. A new `allow(unsafe_code)` anywhere else needs an ADR, and review has to catch one.
 - A processor without the feature runs the tables at the speed it has today. No supported host is known to lack it.
-- Two paths compute a format field. A test host checks only its own instruction path against the tables; CI's two architectures cover both.
+- Two paths compute a format field. A test host checks only its own instruction path against the tables; CI's two architectures cover both. The MSRV job runs on x86-64 only.
 - The stream sizes differ: the tables start their streams at 4 KiB, the instruction at 12 KiB. Below 12 KiB the instruction runs in one stream, which is still faster than the tables.
 - CLAUDE.md names this ADR beside ADR 0058 in its `unsafe` rule.
 - No API, format version or protocol version changes. The bytes written are the same.
@@ -86,7 +86,7 @@ We chose this because the instruction is in `std`, the one `unsafe` call has a g
 
 - `codec::crc::tests::the_instruction_and_the_tables_agree` in `segment-log-core/src/codec/crc.rs`.
 - The `CODEC-GROUP` check values in `segment-log-core/src/acceptance/codec.rs`, on both CI architectures.
-- `#![deny(unsafe_code)]` in `segment-log-core/src/lib.rs`: an `unsafe` block outside `codec::crc` fails the build.
+- `#![deny(unsafe_code)]` in `segment-log-core/src/lib.rs`: an `unsafe` block outside `codec::crc::update` fails the build.
 - The fuzz targets and the format fixtures decode frames that earlier builds wrote with the tables.
 
 ## Revisit if
