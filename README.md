@@ -6,7 +6,7 @@
 
 An embedded, append-only event log in Rust. Many callers append records to many streams in one directory. One writer thread packs their submits into groups, and one `fsync` makes a whole group durable before any caller gets an acknowledgment. Each stream keeps revisions and checks the caller's expected revision. An idempotency key makes a retry safe after a crash. When the work ends, the log seals, and the sealed segments stay on disk as the history. A Rust program links the library; other languages reach the same library through `segment-log-server` over a Unix socket or vsock.
 
-> **Status: 0.2.1** ([changelog](CHANGELOG.md)). 0.1 is the first production release. Milestones M0–M7 have passed ([M7 record](docs/evidence/m7/completion.md)). The [compatibility promise](docs/decisions/0064-the-0-1-compatibility-promise.md) applies: every later release reads 0.1 logs and serves 0.1 clients.
+> **Status: 0.3.0** ([changelog](CHANGELOG.md)). 0.1 is the first production release. Milestones M0–M7 have passed ([M7 record](docs/evidence/m7/completion.md)). The [compatibility promise](docs/decisions/0064-the-0-1-compatibility-promise.md) applies: every later release reads 0.1 logs and serves 0.1 clients.
 
 ![Without segment-log, every agent flushes its own file and the disk does one flush per agent. With segment-log, the same agents put their appends in the accept queue, one writer thread packs them into one group, and one flush covers the group. Acks go out only after that fsync returns.](docs/images/one-fsync-per-group.svg)
 
