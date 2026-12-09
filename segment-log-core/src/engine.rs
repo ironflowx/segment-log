@@ -224,6 +224,7 @@ fn prepare(
         log_id,
         published: Mutex::new(published),
         tables: Mutex::default(),
+        held: Mutex::default(),
     });
     let poisoned = Arc::new(std::sync::atomic::AtomicBool::new(false));
     #[cfg(test)]

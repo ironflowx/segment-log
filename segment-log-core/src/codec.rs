@@ -12,7 +12,7 @@ pub(crate) use crc::crc32c;
 pub(crate) use filter::{KeyFilter, probes as filter_probes};
 pub(crate) use frame::{
     Body, Entry, Footer, Frame, Group, StreamTail, decode, encode_close, encode_footer,
-    encode_group, encode_locator, encode_seal, proof_candidate,
+    encode_group, encode_locator, encode_seal, entry_at, proof_candidate,
 };
 pub(crate) use header::{
     CLOSE_VERSION, FORMAT_VERSION, HEADER_LEN, Header, MIN_FORMAT_VERSION, decode_header,

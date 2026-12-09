@@ -42,6 +42,7 @@ impl LogReader {
                 log_id: found.log_id,
                 published: Mutex::new(found.published),
                 tables: Mutex::default(),
+                held: Mutex::default(),
             },
         })
     }
