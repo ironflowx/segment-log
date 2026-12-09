@@ -2,6 +2,16 @@
 
 Each release lists its API breaks with a migration note, its format version bumps and the protocol versions it speaks ([ADR 0064](docs/decisions/0064-the-0-1-compatibility-promise.md)). The crates and the Go client (`clients/go/vX.Y.Z`) share one version.
 
+## Unreleased
+
+### Changed
+
+- **A reader that pages through a large group pays for its frame once** ([ADR 0074](docs/decisions/0074-reads-reuse-the-frame-the-run-and-the-handle-they-last-used.md)). A `read` reads, checks and decodes a whole group frame, whatever it returns, so a reader that took a 1 MiB group 100 records at a time paid for the frame 34 times. A log, or a `LogReader`, now holds the one frame a `read` last stopped inside, and the `read` that goes on from there reads no storage. In the newest segment, small groups that follow one another share one storage read of up to 64 KiB. Real storage keeps the read handles of the 8 files that lookups used last, so a read of a sealed segment opens no file. On an Apple M4, a scan of 1 MiB groups goes from 602,810 to 11,798,506 records/s at 100 records a call, and other read shapes gain 1.8 to 5.6 times; one record of the newest segment costs what it did ([record](docs/evidence/read-write-speed/README.md)). The cost: each log and each `LogReader` can hold one group frame of memory between reads and up to 8 more open files, and a held frame does not show later damage to its bytes on storage until another frame replaces it. No API or format change.
+- **CRC-32C uses the processor's instruction** ([ADR 0075](docs/decisions/0075-crc-32c-uses-the-processors-instruction-behind-one-unsafe-call.md)). The core asks `std` at run time for the `crc` feature on AArch64 and SSE4.2 on x86-64, and keeps the tables for any other processor. On an Apple M4 the checksum of a 1 MiB frame runs at 30 GB/s instead of 7.7, and of a 280-byte frame at 17.6 instead of 2.6. This is the core's first `unsafe`: one call, behind the detection, with the lint allowed on that function alone; the crate root is now `deny(unsafe_code)`, not `forbid`. The bytes written are the same.
+- **A group's bookkeeping no longer grows with the streams in its segment.** The writer merged each group's stream tails into the segment's with a call that rebuilt the whole map. Where a flush costs nothing (a tmpfs), 2,000 groups of 100 records over 100,000 streams take 136 ms instead of 455, and a pipelined build of 3,000,000 records takes 1.86 s instead of 2.21. An append that waits for a flush on a drive gains nothing measurable: the flush is the cost ([record](docs/evidence/read-write-speed/README.md#why-appends-are-not-ten-times-faster)).
+
+No API break. No format change. The protocol versions are unchanged.
+
 ## 0.3.0 - 2026-11-27
 
 - **Speaks protocol versions:** 2.
