@@ -188,11 +188,12 @@ fn a_poisoned_writer_or_a_failed_flush_writes_no_close_frame() {
             SegmentLog::with_hooks(Path::new("/log"), unrolled(), Arc::new(sim.clone()), hooks)
                 .unwrap();
         log.append(keyed(0)).unwrap().wait().unwrap();
-        sim.inject(
-            Call::new(raw::segment(0), Purpose::Roll, Op::SyncData),
-            Fault::NoSpace,
-        );
+        // Held until the acknowledgment: a sealer whose flush fails first poisons the writer
+        // before it answers the group that rolled.
+        let held = sim.hold(Call::new(raw::segment(0), Purpose::Roll, Op::SyncData));
         log.append(keyed(1)).unwrap().wait().unwrap();
+        held.wait();
+        held.release(Some(Fault::NoSpace));
         drop(log);
         assert_eq!(
             close_calls(&sim, Op::Append(vec![])),
