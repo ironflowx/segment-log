@@ -149,6 +149,16 @@ fn footer_entry(stream: &[u8]) -> usize {
 
 impl Writer {
     fn fits(&self, draft: &Draft, submit: &Submit) -> bool {
+        let keyed = submit.records.iter().filter(|r| r.key.is_some()).count();
+        if self.keys.keyed() + keyed > self.limits.keyed_records {
+            return false;
+        }
+        // Nearly every submit fits even if each record starts a stream, which costs no lookup.
+        let known = self.active.footer_body + draft.footer_growth;
+        let streams = submit.records.iter().map(|r| footer_entry(&r.stream));
+        if known + streams.sum::<usize>() <= self.limits.footer_body {
+            return true;
+        }
         let mut streams: Vec<&[u8]> = submit
             .records
             .iter()
@@ -158,11 +168,7 @@ impl Writer {
             .collect();
         streams.sort_unstable();
         streams.dedup();
-        let footer = self.active.footer_body
-            + draft.footer_growth
-            + streams.into_iter().map(footer_entry).sum::<usize>();
-        let keyed = submit.records.iter().filter(|r| r.key.is_some()).count();
-        footer <= self.limits.footer_body && self.keys.keyed() + keyed <= self.limits.keyed_records
+        known + streams.into_iter().map(footer_entry).sum::<usize>() <= self.limits.footer_body
     }
 
     fn rolls_before(&self, next: u64, fits: bool, options: &Options) -> bool {
@@ -448,19 +454,20 @@ impl Writer {
             .extend((0..submit.records.len()).map(|record| (draft.requests.len(), record)));
         draft.size += body_size(submit).unwrap() - codec::GROUP_HEADER_LEN;
         for (i, (record, revision)) in submit.records.iter().zip(revisions).enumerate() {
-            if !self.active.tails.contains_key(&record.stream)
-                && !draft.tails.contains_key(&record.stream)
-            {
+            let tail = Tail {
+                revision: revision.revision,
+                offset: first + i as u64,
+                position: self.active.length,
+            };
+            // A stream the group already holds costs one lookup and no copy of its id.
+            if let Some(staged) = draft.tails.get_mut(&record.stream) {
+                *staged = tail;
+                continue;
+            }
+            if !self.active.tails.contains_key(&record.stream) {
                 draft.footer_growth += footer_entry(&record.stream);
             }
-            draft.tails.insert(
-                record.stream.clone(),
-                Tail {
-                    revision: revision.revision,
-                    offset: first + i as u64,
-                    position: self.active.length,
-                },
-            );
+            draft.tails.insert(record.stream.clone(), tail);
         }
         draft
             .assigned
@@ -946,7 +953,9 @@ impl Writer {
         let span = GroupSpan::of(self.active.length, length, &group);
         self.active.length += length as u64;
         self.active.ends_with_close = false;
-        self.active.tails.append(&mut draft.tails);
+        // Not `append`, which rebuilds the whole map: a group's cost must not grow with the
+        // segment's streams.
+        self.active.tails.extend(std::mem::take(&mut draft.tails));
         self.active.footer_body += std::mem::take(&mut draft.footer_growth);
         view.published.lock().unwrap().publish(span, &group);
         #[cfg(test)]
