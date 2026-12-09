@@ -1,6 +1,7 @@
 //! The byte layout of [format.md](../../docs/architecture/format.md), version 4. Every width,
 //! limit and check value comes from that file, and belongs to its format version (ADR 0064).
 
+#[allow(unsafe_code)]
 mod crc;
 mod filter;
 mod frame;
