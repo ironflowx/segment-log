@@ -254,8 +254,9 @@ impl SealedSegment {
     /// The group frames after kept frame `kept` and before the next kept frame, at position and
     /// base offset `after`, or the end of the groups. Every one of them starts before the boundary
     /// after `kept`'s, so one read from the end of `kept` to at most `WALK_CHUNK` and one header
-    /// past its start holds their headers. Returns that read's bytes, where it starts, and the
-    /// frames.
+    /// past its start holds their headers. A close frame is not kept, so one can lie past that
+    /// read, after a group that ends past it, and is read alone. Returns the one read's bytes,
+    /// where it starts, and the frames.
     fn window(
         &self,
         storage: &dyn Storage,
@@ -288,8 +289,18 @@ impl SealedSegment {
                 position,
             };
             let at = (position - start) as usize;
-            let Some(prefix) = bytes.get(at..at + PREFIX) else {
-                return Err(corrupt);
+            let alone;
+            let prefix = match bytes.get(at..at + PREFIX) {
+                Some(prefix) => prefix,
+                None => {
+                    let path = segment_path(dir, self.base);
+                    alone = read_bytes(storage, &path, Purpose::Lookup, position, PREFIX)
+                        .map_err(ReadError::Io)?;
+                    if alone.len() != PREFIX {
+                        return Err(corrupt);
+                    }
+                    &alone[..]
+                }
             };
             if let Some(epoch) = self.close_at(log, prefix, next, floor) {
                 floor = epoch;
