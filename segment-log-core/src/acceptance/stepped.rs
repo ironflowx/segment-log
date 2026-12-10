@@ -1,9 +1,13 @@
 //! The stepped log on the simulated storage (ADR 0072).
-use super::support::{bounded, fixtures::Sim, oracle, raw};
+use super::support::{
+    bounded,
+    fixtures::{ANY_SEG, Sim, failed_call},
+    oracle, raw,
+};
 use crate::engine::{Step, SteppedLog, Stop, Task};
 use crate::storage::{
-    Op, Purpose,
-    sim::{Crash, Event, Outcome},
+    Call, Lock, Op, Purpose, Storage, Value,
+    sim::{Crash, Event, Fault, Outcome},
 };
 use crate::*;
 use std::{path::Path, sync::Arc, time::Duration};
@@ -295,5 +299,80 @@ fn a_gathering_group_waits_for_the_clock_not_for_a_timer() {
         assert_eq!(log.step(Task::Writer), Step::Worked);
         answer(pending);
         assert_eq!(log.watermark(), 1);
+    });
+}
+
+/// A storage whose group flush fails with the OS error of a full volume.
+struct Full(Sim);
+
+impl Storage for Full {
+    fn call(&self, call: Call) -> std::io::Result<Value> {
+        if (call.purpose, &call.op) == (Purpose::Group, &Op::SyncData) {
+            return Err(std::io::Error::from_raw_os_error(28));
+        }
+        self.0.call(call)
+    }
+    fn lock(&self, path: &Path) -> std::io::Result<Box<dyn Lock>> {
+        self.0.lock(path)
+    }
+}
+
+/// Given a stepped log whose group flush fails with an OS error code
+/// When the writer step ends with `Stopped(Poisoned)`
+/// Then the poison cause names the group's call and holds the code, and its text gives both
+///
+/// Cases: POISON-CAUSE
+#[test]
+fn the_poison_cause_keeps_the_os_error_code() {
+    bounded(|| {
+        let sim = Sim::new(10);
+        let options = Options {
+            linger: Duration::ZERO,
+            ..Options::default()
+        };
+        let storage = Arc::new(Full(sim.clone()));
+        let mut log = SteppedLog::open(Path::new("/log"), options, storage, Arc::new(sim)).unwrap();
+        let pending = log.append(submit(GROUPS[0])).unwrap();
+        assert_eq!(log.poison_cause(), None);
+        assert_eq!(settle(&mut log), Step::Stopped(Stop::Poisoned));
+        assert!(matches!(pending.wait(), Err(CommitError::Indeterminate)));
+        let cause = log.poison_cause().unwrap();
+        let expected = PoisonCause::Io {
+            purpose: Purpose::Group,
+            kind: std::io::Error::from_raw_os_error(28).kind(),
+            code: Some(28),
+        };
+        assert_eq!(cause, expected);
+        let text = cause.to_string();
+        assert!(
+            text.starts_with("Group: ") && text.contains("os error 28"),
+            "{text}"
+        );
+    });
+}
+
+/// Given a stepped log whose close frame's flush fails, or whose group flush panics
+/// When the writer steps run
+/// Then the poison cause is that call's error, or the panic
+///
+/// Cases: POISON-CAUSE
+#[test]
+fn a_failed_close_or_a_panicked_step_is_the_cause() {
+    bounded(|| {
+        for (purpose, fault) in [
+            (Purpose::Close, Fault::NoSpace),
+            (Purpose::Group, Fault::Panic),
+        ] {
+            let sim = Sim::new(11);
+            let mut log = open(&sim, 16);
+            sim.inject(Call::new(ANY_SEG, purpose, Op::SyncData), fault);
+            let _pending = log.append(submit(GROUPS[0])).unwrap();
+            log.close();
+            let steps = std::panic::AssertUnwindSafe(|| settle(&mut log));
+            if let Ok(step) = std::panic::catch_unwind(steps) {
+                assert_eq!(step, Step::Stopped(Stop::Poisoned));
+            }
+            assert_eq!(log.poison_cause(), Some(failed_call(&sim)));
+        }
     });
 }

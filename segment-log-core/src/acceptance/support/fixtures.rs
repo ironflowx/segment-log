@@ -157,6 +157,37 @@ pub(crate) fn stored(
     }
 }
 
+/// The poison cause that the last failed call of the trace must give.
+pub(crate) fn failed_call(sim: &Sim) -> PoisonCause {
+    let failure = |event: &Event| match event {
+        Event::Call(call, Some(_), Outcome::Error(kind)) => Some(PoisonCause::Io {
+            purpose: call.purpose,
+            kind: *kind,
+            code: None,
+        }),
+        Event::Call(_, Some(_), Outcome::Panic) => Some(PoisonCause::Panicked),
+        _ => None,
+    };
+    sim.trace().1.iter().rev().find_map(failure).unwrap()
+}
+
+/// The poison cause that a failed read for `purpose` must give.
+pub(crate) fn failed_read(purpose: Purpose, kind: io::ErrorKind) -> PoisonCause {
+    PoisonCause::Io {
+        purpose,
+        kind,
+        code: None,
+    }
+}
+
+/// The poison cause that damage in the frame or page at `position` must give.
+pub(crate) fn damage_at(segment: u64, position: usize) -> PoisonCause {
+    PoisonCause::Corrupt {
+        segment,
+        position: position as u64,
+    }
+}
+
 /// A log of one acknowledged record with payload `a`, as a crash leaves it: one group frame and no
 /// close frame after it. Built by hand, because a log that is dropped writes a close frame, which
 /// proves its last group.

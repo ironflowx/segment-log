@@ -1,4 +1,5 @@
 //! Public contracts are defined in [api.md](../../docs/architecture/api.md).
+use crate::storage::Purpose;
 use std::{error::Error, fmt, io, time::Duration};
 
 pub type LogOffset = u64;
@@ -116,6 +117,35 @@ pub enum SealError {
     Poisoned,
 }
 
+/// Why the writer is poisoned: the first failure that it saw (ADR 0079).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum PoisonCause {
+    /// A storage call failed, or the sealer thread did not start, which has purpose `Roll`.
+    /// `code` is the OS error code, if the error has one.
+    Io {
+        purpose: Purpose,
+        kind: io::ErrorKind,
+        code: Option<i32>,
+    },
+    /// A key lookup found damage. `position` is the start of the damaged group frame or key index
+    /// page.
+    Corrupt { segment: LogOffset, position: u64 },
+    /// The writer, the sealer or a step of a `SteppedLog` panicked.
+    Panicked,
+}
+
+impl PoisonCause {
+    /// For `map_err` on the storage calls of one purpose.
+    pub(crate) fn io(purpose: Purpose) -> impl Fn(io::Error) -> Self {
+        move |error| Self::Io {
+            purpose,
+            kind: error.kind(),
+            code: error.raw_os_error(),
+        }
+    }
+}
+
 impl fmt::Display for AppendError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -197,6 +227,25 @@ impl fmt::Display for SealError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Poisoned => f.write_str(POISONED),
+        }
+    }
+}
+
+impl fmt::Display for PoisonCause {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Io {
+                purpose,
+                kind,
+                code,
+            } => {
+                let error = code.map_or_else(|| (*kind).into(), io::Error::from_raw_os_error);
+                write!(f, "{purpose:?}: {error}")
+            }
+            Self::Corrupt { segment, position } => {
+                write!(f, "damage in segment {segment} at position {position}")
+            }
+            Self::Panicked => f.write_str("a thread panicked"),
         }
     }
 }

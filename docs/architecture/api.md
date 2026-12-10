@@ -75,6 +75,9 @@ impl SegmentLog {
     /// The latest durable revision and offset of one stream, from the tail map.
     pub fn stream_head(&self, stream: &[u8]) -> Option<StreamHead>;
 
+    /// Why the writer is poisoned, or None while it is not.
+    pub fn poison_cause(&self) -> Option<PoisonCause>;
+
     /// Stops admission, commits the queued submits, writes the footer, the
     /// seal frame and the locator, and makes them durable. Takes &self because other threads
     /// can hold the same Arc: from the moment seal starts, their append gets
@@ -218,11 +221,27 @@ pub enum OpenError {
 
 pub enum ReadError { Corrupt { segment: LogOffset, position: u64 }, Io(std::io::Error) }
 pub enum SealError { Poisoned }
+
+/// The first failure that the writer saw and that poisoned it (ADR 0079).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum PoisonCause {
+    /// A storage call failed. `code` is the OS error code, if the error has one.
+    Io { purpose: Purpose, kind: std::io::ErrorKind, code: Option<i32> },
+    /// A key lookup found damage. `position` is the start of the damaged group
+    /// frame or key index page.
+    Corrupt { segment: LogOffset, position: u64 },
+    /// The writer, the sealer or a step of a SteppedLog panicked.
+    Panicked,
+}
 ```
+
+`Purpose` is the enum of the [`simulation` module](#simulation), and the crate root exports it in every build.
 
 ## Behavior notes
 
 - **Errors and `Debug`.** `AppendError`, `CommitError`, `OpenError`, `ReadError` and `SealError` implement `Display` and `std::error::Error`. The `Io` variants give their `std::io::Error` as `source`, and their own text does not repeat it. `SegmentLog`, `LogReader` and `Pending` implement `Debug`, which gives only the name of the type. The text of `Display` and `Debug` is not API: match on the variant.
+- **Poison cause.** `poison_cause` gives the first failure that the writer saw, and it never changes while the log is open ([ADR 0079](../decisions/0079-a-poisoned-writer-keeps-its-cause-and-the-server-says-why-it-stops.md)). It is there before any caller gets `Poisoned` or `Indeterminate` for it. A panic is the exception: a caller can get `Indeterminate` a moment before. A key index page with a valid checksum can name a place inside the groups where no frame starts; `position` is then that place. A lookup read that ends early is `Io` with `UnexpectedEof`, and a sealer thread that does not start is `Io` with purpose `Roll`. When the sealer and a group fail at almost the same time, the cause can be either. It lives in the open log, not on storage, so a new open starts with `None`, and a failure while the last handle drops is not reported. The text of its `Display` is not API.
 - **Admission byte budget.** The queue-count limit and `pending_byte_budget` both apply ([ADR 0025](../decisions/0025-admission-byte-reservations-live-until-the-answer.md)). A size-eligible submit reserves its [retained-allocation charge](#admission-charge) before acceptance; unavailable current queue capacity or byte budget gives `Full` immediately. Every accepted request, including a retry, holds its reservation while queued, grouped or waiting for a pending match. Dequeueing and retry matching do not release it. Release happens when the request is answered, without waiting for the caller to consume the result. Failed admission retains no reservation. Terminal rejection, success, poisoning and writer shutdown release the reservation. Dropping `Pending` does not release a request that is still being processed. The default is an accounting ceiling without a budget-sized preallocation ([ADR 0027](../decisions/0027-default-admission-budget-is-an-accounting-ceiling.md)).
 - **Permanent size refusal.** From M1, `append` returns `TooLarge` if the encoded submit cannot fit in one group, its charge exceeds the entire configured admission budget, or charge arithmetic overflows ([ADR 0028](../decisions/0028-too-large-is-distinct-from-temporary-full.md)). Check size eligibility before reserving capacity or queuing. Equality with a limit is allowed if enough capacity is currently available. `Full` is only for temporary capacity exhaustion of a size-eligible request. Both errors are immediate, retain no reservation, consume no offset or revision, and do not poison the writer. Retrying an unchanged `TooLarge` request under unchanged limits cannot succeed merely because other requests finish. The rule also applies to retries.
 - **Key scope.** A key is scoped to the whole log ([ADR 0019](../decisions/0019-idempotency-keys-are-scoped-to-the-whole-log.md)). Lookup uses the key bytes alone. Reusing a retained key on a different stream follows the key-conflict rule, even if the payload matches. Callers must choose keys across all streams in the log.
@@ -387,6 +406,7 @@ pub mod simulation {
         ) -> Result<SteppedLog, OpenError>;
         pub fn append(&self, submit: Submit) -> Result<Pending, AppendError>;
         pub fn watermark(&self) -> LogOffset;
+        pub fn poison_cause(&self) -> Option<PoisonCause>;
         pub fn stream_head(&self, stream: &[u8]) -> Option<StreamHead>;
         pub fn read(&self, from: LogOffset, max: usize) -> Result<Vec<Record>, ReadError>;
         pub fn read_within(&self, from: LogOffset, max: usize, max_bytes: usize)

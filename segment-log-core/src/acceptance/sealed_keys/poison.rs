@@ -6,6 +6,7 @@ use crate::{
         sim::{Crash, Event, Fault},
     },
 };
+use std::io::ErrorKind;
 
 fn segment_zero(sim: &Sim) -> Vec<u8> {
     raw::segments(sim).remove(0).1
@@ -44,7 +45,12 @@ enum Damage {
     Bytes(Vec<u8>),
 }
 
-fn poisoned_lookup(target: &Call, damage: impl Fn(&[u8]) -> Damage, label: &str) {
+fn poisoned_lookup(
+    target: &Call,
+    damage: impl Fn(&[u8]) -> Damage,
+    cause: PoisonCause,
+    label: &str,
+) {
     for buffered in [false, true] {
         let label = format!("{label}, buffered {buffered}");
         let sim = Sim::new(370);
@@ -95,6 +101,7 @@ fn poisoned_lookup(target: &Call, damage: impl Fn(&[u8]) -> Damage, label: &str)
             matches!(retry.wait(), Err(CommitError::Indeterminate)),
             "{label}"
         );
+        assert_eq!(log.poison_cause(), Some(cause), "{label}");
         if let Some(new) = new {
             assert!(
                 matches!(new.wait(), Err(CommitError::Indeterminate)),
@@ -134,9 +141,10 @@ fn poisoned_lookup(target: &Call, damage: impl Fn(&[u8]) -> Damage, label: &str)
 /// Then the retry of `z` gets `Indeterminate`, and so does a new submit buffered before it in its
 /// group
 /// And a queued submit and every later append get `Poisoned`, and no write or flush follows
+/// And the poison cause is the read's error, or damage at the start of the page
 /// And a reopen, a power loss and another reopen keep every record, and the retry then matches
 ///
-/// Cases: POISON-LOOKUP, ORACLE-7
+/// Cases: POISON-LOOKUP, POISON-CAUSE, ORACLE-7
 #[test]
 fn a_failed_key_index_page_read_poisons_the_writer() {
     bounded(|| {
@@ -149,12 +157,24 @@ fn a_failed_key_index_page_read_poisons_the_writer() {
             page: (page, target),
             ..
         } = reads_of(&segment_zero(&sim));
-        let other = || Fault::error(std::io::ErrorKind::Other).unwrap();
-        poisoned_lookup(&target, |_| Damage::Fault(other()), "read error");
-        poisoned_lookup(&target, |_| Damage::Fault(Fault::Eof), "short read");
+        let other = || Fault::error(ErrorKind::Other).unwrap();
+        let failed = |kind| failed_read(Purpose::KeyIndex, kind);
+        poisoned_lookup(
+            &target,
+            |_| Damage::Fault(other()),
+            failed(ErrorKind::Other),
+            "read error",
+        );
+        poisoned_lookup(
+            &target,
+            |_| Damage::Fault(Fault::Eof),
+            failed(ErrorKind::UnexpectedEof),
+            "short read",
+        );
         poisoned_lookup(
             &target,
             |_| Damage::Fault(Fault::Corrupt(100, 1)),
+            damage_at(0, page),
             "bad page CRC",
         );
         poisoned_lookup(
@@ -167,6 +187,7 @@ fn a_failed_key_index_page_read_poisons_the_writer() {
                 bytes[page + 4092..page + 4096].copy_from_slice(&checksum.to_le_bytes());
                 Damage::Bytes(bytes)
             },
+            damage_at(0, page),
             "wrong entry count",
         );
     });
@@ -178,9 +199,10 @@ fn a_failed_key_index_page_read_poisons_the_writer() {
 /// body
 /// Then the retry of `z` gets `Indeterminate`, and so does a new submit buffered before it
 /// And a queued submit and every later append get `Poisoned`, and no write or flush follows
+/// And the poison cause is the read's error, or damage at the start of the frame
 /// And a reopen, a power loss and another reopen keep every record, and the retry then matches
 ///
-/// Cases: POISON-LOOKUP, ORACLE-7
+/// Cases: POISON-LOOKUP, POISON-CAUSE, ORACLE-7
 #[test]
 fn a_failed_sealed_frame_read_poisons_the_writer() {
     bounded(|| {
@@ -194,27 +216,31 @@ fn a_failed_sealed_frame_read_poisons_the_writer() {
             frame: (frame, target),
             ..
         } = reads_of(&segment_zero(&sim));
-        let other = || Fault::error(std::io::ErrorKind::Other).unwrap();
+        let other = || Fault::error(ErrorKind::Other).unwrap();
         for (read, label) in [(&envelope, "envelope"), (&target, "frame")] {
             poisoned_lookup(
                 read,
                 |_| Damage::Fault(other()),
+                failed_read(Purpose::Lookup, ErrorKind::Other),
                 &format!("{label} read error"),
             );
             poisoned_lookup(
                 read,
                 |_| Damage::Fault(Fault::Eof),
+                failed_read(Purpose::Lookup, ErrorKind::UnexpectedEof),
                 &format!("{label} short read"),
             );
         }
         poisoned_lookup(
             &envelope,
             |_| Damage::Fault(Fault::Corrupt(0, 0xff)),
+            damage_at(0, 64),
             "bad length",
         );
         poisoned_lookup(
             &target,
             |_| Damage::Fault(Fault::Corrupt(8, 1)),
+            damage_at(0, 64),
             "bad frame CRC",
         );
         poisoned_lookup(
@@ -226,19 +252,22 @@ fn a_failed_sealed_frame_read_poisons_the_writer() {
                 raw::rechecksum(&log_id, &mut bytes[64..64 + frame]);
                 Damage::Bytes(bytes)
             },
+            damage_at(0, 64),
             "malformed group",
         );
     });
 }
 
-/// Given a sealed segment whose key index entry for `z` names its key filter frame, a position
+/// Given a sealed segment whose key index entry for `z` names its header, its key filter frame, a position
 /// inside its group frame, or a record past the end of that frame
 /// When a caller retries `z`
 /// Then the retry gets `Indeterminate`, a queued submit and every later append get `Poisoned`, and
 /// no write or flush follows
+/// And the poison cause is damage at the place that the entry names, or at the page if that place is
+/// outside the segment's groups
 /// And after a reopen the retry fails the same way, because the damage stays: never a key miss
 ///
-/// Cases: POISON-LOOKUP, ORACLE-7
+/// Cases: POISON-LOOKUP, POISON-CAUSE, ORACLE-7
 #[test]
 fn a_key_index_entry_that_names_no_group_frame_poisons_the_writer() {
     bounded(|| {
@@ -262,6 +291,7 @@ fn a_key_index_entry_that_names_no_group_frame_poisons_the_writer() {
         let groups = [raw::header(raw::VERSION, 0, 1), group].concat();
         let filter_at = groups.len();
         for (label, position, record) in [
+            ("the segment header", 63, 0),
             ("the key filter", filter_at, 0),
             ("inside the group frame", 65, 0),
             ("a record past the frame's count", 64, 1),
@@ -289,6 +319,8 @@ fn a_key_index_entry_that_names_no_group_frame_poisons_the_writer() {
             )
             .unwrap();
             let pages_at = filter_at + keys.filter.len() + 8 + 24;
+            let in_groups = (64..filter_at).contains(&position);
+            let damaged = if in_groups { position } else { pages_at };
             let footer_at = filter_at + keys.filter.len() + keys.index.len();
             let locator = codec::encode_locator(&log_id, 1, 1, footer_at as u64);
             let sealed = [groups.clone(), keys.filter, keys.index, footer, locator].concat();
@@ -323,6 +355,7 @@ fn a_key_index_entry_that_names_no_group_frame_poisons_the_writer() {
                     matches!(queued.wait(), Err(CommitError::Poisoned)),
                     "{label}"
                 );
+                assert_eq!(log.poison_cause(), Some(damage_at(0, damaged)), "{label}");
                 assert_eq!(log.watermark(), 1, "{label}");
                 drop(log);
                 assert!(
@@ -332,5 +365,92 @@ fn a_key_index_entry_that_names_no_group_frame_poisons_the_writer() {
                 );
             }
         }
+    });
+}
+
+/// Given a log of five segments of two keyed groups each, where the sealer has not made the fourth
+/// segment's closing run durable
+/// When the second group of the third, fourth or newest segment gets a bad checksum, and a caller
+/// retries its key
+/// Then the poison cause is damage in that segment, at the start of that group's frame
+/// And so it is when the group is valid and holds another key, in the two segments whose keys the
+/// writer holds in memory
+///
+/// Cases: POISON-LOOKUP, POISON-CAUSE
+#[test]
+fn damage_gives_the_segment_and_the_frame_it_is_in() {
+    bounded(|| {
+        let key = |n: u64| format!("k{n}").into_bytes();
+        for (base, other_key) in [(4, false), (6, false), (6, true), (8, false), (8, true)] {
+            let label = format!("segment {base}, other key {other_key}");
+            let sim = Sim::new(372);
+            let hooks = Hooks {
+                background_seal: true,
+                limits: crate::engine::Limits {
+                    keyed_records: 2,
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
+            let options = Options {
+                roll_bytes: codec::ROLL_BYTES_LIMIT,
+                ..options()
+            };
+            let storage = Arc::new(sim.clone());
+            let log = SegmentLog::with_hooks(Path::new("/log"), options, storage, hooks).unwrap();
+            (0..8).for_each(|n| drop(commit(&log, vec![keyed(&key(n))])));
+            // The roll that starts segment 6 makes the same call, so the hold comes after it.
+            let held = sim.hold(Call::new(raw::segment(6), Purpose::Roll, Op::SyncData));
+            (8..10).for_each(|n| drop(commit(&log, vec![keyed(&key(n))])));
+            held.wait();
+            let segments = raw::segments(&sim);
+            let bytes = &segments.iter().find(|(b, _)| *b == base).unwrap().1;
+            let frames = raw::frames(bytes);
+            let (at, mut frame) = (64 + frames[0].len(), frames[1].to_vec());
+            // The first entry's key: after the entry's header and its stream id.
+            frame[40 + 16 + b"stream-k0".len()] ^= 1;
+            if other_key {
+                raw::rechecksum(&raw::log_id(&sim), &mut frame);
+            }
+            let damage = Op::Write(at as u64, frame);
+            sim.call(Call::new(raw::segment(base), Purpose::Open, damage))
+                .unwrap();
+            let records = vec![keyed(&key(base + 1))];
+            let retry = log.append(Submit { records }).unwrap().wait();
+            assert!(matches!(retry, Err(CommitError::Indeterminate)), "{label}");
+            assert_eq!(log.poison_cause(), Some(damage_at(base, at)), "{label}");
+            held.release(None);
+        }
+    });
+}
+
+/// Given a segment after the first, with a key index of two pages, the second damaged
+/// When a caller retries its keys until the writer is poisoned
+/// Then the poison cause is damage in that segment, at the start of the second page
+///
+/// Cases: POISON-LOOKUP, POISON-CAUSE
+#[test]
+fn damage_gives_the_key_index_page_it_is_in() {
+    bounded(|| {
+        let sim = Sim::new(373);
+        let log = open_hooked(&sim, &Hooks::default());
+        let key = |n: u32| n.to_le_bytes();
+        commit(&log, vec![keyed(b"first")]);
+        commit(&log, (0..300).map(|n| keyed(&key(n))).collect());
+        commit(&log, vec![keyed(b"last")]);
+        let (base, bytes) = raw::segments(&sim).remove(1);
+        assert_eq!(base, 1);
+        let page = reads_of(&bytes).page.0 + codec::PAGE_SIZE;
+        let damage = Op::Write(page as u64, vec![bytes[page] ^ 1]);
+        sim.call(Call::new(raw::segment(base), Purpose::Open, damage))
+            .unwrap();
+        let retry = |n| {
+            log.append(Submit {
+                records: vec![keyed(&key(n))],
+            })
+        };
+        let poisoned = (0..300).any(|n| retry(n).unwrap().wait().is_err());
+        assert!(poisoned);
+        assert_eq!(log.poison_cause(), Some(damage_at(base, page)));
     });
 }

@@ -21,6 +21,7 @@ pub use engine::fuzzing;
 #[doc(hidden)]
 pub use engine::repair;
 pub use engine::{LogReader, Pending, SegmentLog};
+pub use storage::Purpose;
 
 /// A caller-supplied storage and clock, and a log whose background work runs as steps the caller
 /// schedules, for a deterministic simulator ([ADR 0072]). Every storage call and clock reading of

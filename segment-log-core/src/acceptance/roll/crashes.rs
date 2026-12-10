@@ -271,12 +271,13 @@ fn every_storage_boundary_of_a_roll_can_crash() {
 /// rolled segment's closing frame writes or their flushes fails
 /// Then the submit that started the roll gets `Poisoned`, and so does the submit queued behind it
 /// And later appends are refused, the acknowledged records stay readable
+/// And the failed call's error is the poison cause
 /// And the writer makes no further storage call that writes or flushes
 /// When the log reopens, loses power and reopens again
 /// Then both acknowledged records are present, and the next append takes the next offset
 /// And the rolled segment ends in its closing run exactly when the new segment survived
 ///
-/// Cases: ORACLE-7, ORACLE-1, ORACLE-5, RECOVERY-FIXTURES
+/// Cases: POISON-CAUSE, ORACLE-7, ORACLE-1, ORACLE-5, RECOVERY-FIXTURES
 #[test]
 fn a_failed_roll_step_poisons_the_writer_and_a_reopen_recovers() {
     bounded(|| {
@@ -320,6 +321,7 @@ fn a_failed_roll_step_poisons_the_writer_and_a_reopen_recovers() {
                     }),
                     Err(AppendError::Poisoned)
                 ));
+                assert_eq!(log.poison_cause(), Some(failed_call(&sim)), "{label}");
                 assert_eq!(payloads(&log), [b"a", b"b"], "{label}");
                 assert_eq!(log.watermark(), 2);
                 drop(log);

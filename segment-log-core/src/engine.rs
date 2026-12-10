@@ -171,10 +171,13 @@ enum Gate {
     Closed,
 }
 
+/// Empty while the writer is not poisoned. The first cause stays (ADR 0079).
+type Poison = Arc<std::sync::OnceLock<PoisonCause>>;
+
 /// What `append` checks and charges, shared by `SegmentLog` and `SteppedLog`.
 struct Admission {
     gate: RwLock<Gate>,
-    poisoned: Arc<std::sync::atomic::AtomicBool>,
+    poisoned: Poison,
     options: Arc<Options>,
     used: Arc<std::sync::atomic::AtomicUsize>,
     clock: Arc<dyn Clock>,
@@ -254,7 +257,7 @@ fn prepare(
         held: Mutex::default(),
         read_window: limits.read_window,
     });
-    let poisoned = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let poisoned = Poison::default();
     #[cfg(test)]
     let memory = Arc::new(Mutex::new(KeyMemory::default()));
     #[cfg(test)]
@@ -488,13 +491,17 @@ impl SegmentLog {
             drop(lock);
             Ok(())
         } else {
-            self.admission
-                .poisoned
-                .store(true, std::sync::atomic::Ordering::Release);
+            // The writer has ended, so it has stored the cause.
+            debug_assert!(self.poison_cause().is_some());
             *lifecycle = Lifecycle::Stopped { _lock: lock };
             Err(SealError::Poisoned)
         }
     }
+    /// Why the writer is poisoned, or `None` while it is not.
+    pub fn poison_cause(&self) -> Option<PoisonCause> {
+        self.admission.poisoned.get().copied()
+    }
+
     pub fn watermark(&self) -> LogOffset {
         self.view.watermark()
     }
@@ -530,7 +537,7 @@ impl Admission {
         if bytes > self.options.pending_byte_budget {
             return Err(AppendError::TooLarge);
         }
-        if self.poisoned.load(std::sync::atomic::Ordering::Acquire) {
+        if self.poisoned.get().is_some() {
             return Err(AppendError::Poisoned);
         }
         let gate = self.gate.read().unwrap();

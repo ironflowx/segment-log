@@ -179,7 +179,7 @@ impl Writer {
     /// Hands the segment's closing run to the sealer and starts the next segment. The sealer
     /// writes and flushes the run (ADR 0067); inline, the writer writes it later
     /// (`write_pending`). Nobody appends a group to the old segment again.
-    fn roll(&mut self, view: &View, next: u64) -> io::Result<()> {
+    fn roll(&mut self, view: &View, next: u64) -> Result<(), PoisonCause> {
         #[cfg(test)]
         let started = crate::pipeline::clock();
         // At most one closing run pends, so recovery has one case to rebuild (ADR 0061, rule 4).
@@ -198,7 +198,8 @@ impl Writer {
             base_offset: next,
             epoch: self.epoch,
         };
-        create_segment(view.storage.as_ref(), &view.dir, Purpose::Roll, &header)?;
+        create_segment(view.storage.as_ref(), &view.dir, Purpose::Roll, &header)
+            .map_err(PoisonCause::io(Purpose::Roll))?;
         let sealing = match self.sealer {
             SealMode::Inline => Sealing::Built(job()),
             mode => {
@@ -217,7 +218,8 @@ impl Writer {
                     Sealing::Running(
                         thread::Builder::new()
                             .name("segment-log-sealer".into())
-                            .spawn(write)?,
+                            .spawn(write)
+                            .map_err(PoisonCause::io(Purpose::Roll))?,
                     )
                 } else {
                     Sealing::Queued(Box::new(write))
@@ -240,27 +242,29 @@ impl Writer {
     /// Ends the pending roll once the sealer has made its closing run durable, or, with `wait`,
     /// after waiting for it; an inline sealer's run the writer writes here. A sealer that
     /// panicked or failed to write counts as a failed roll, and nothing is retried (ADR 0004).
-    fn write_pending(&mut self, view: &View, wait: bool) -> io::Result<()> {
+    fn write_pending(&mut self, view: &View, wait: bool) -> Result<(), PoisonCause> {
         let Some(Pending { base, sealing }) = self.pending.take() else {
             return Ok(());
         };
         #[cfg(test)]
         let started = crate::pipeline::clock();
         let built = match sealing {
-            Sealing::Built(built) => built,
-            Sealing::Running(sealer) if wait || sealer.is_finished() => sealer
-                .join()
-                .map_err(|_| io::Error::other("the sealer panicked"))??,
+            Sealing::Built(built) => Ok(built),
+            Sealing::Running(sealer) if wait || sealer.is_finished() => {
+                sealer.join().map_err(|_| PoisonCause::Panicked)?
+            }
             // Waiting for a sealer step is running it, because a waiting thread lets it finish.
-            Sealing::Queued(job) if wait => job()?,
-            Sealing::Done(result) => result?,
+            Sealing::Queued(job) if wait => job(),
+            Sealing::Done(result) => result,
             sealing @ (Sealing::Running(_) | Sealing::Queued(_)) => {
                 self.pending = Some(Pending { base, sealing });
                 return Ok(());
             }
-        };
+        }
+        .map_err(PoisonCause::io(Purpose::Roll))?;
         if let Some(run) = built.run {
-            write_run(view.storage.as_ref(), &segment_path(&view.dir, base), run)?;
+            write_run(view.storage.as_ref(), &segment_path(&view.dir, base), run)
+                .map_err(PoisonCause::io(Purpose::Roll))?;
         }
         #[cfg(test)]
         let written = crate::pipeline::clock();
@@ -297,7 +301,7 @@ impl Writer {
     }
 
     /// Appends a close frame and syncs it, once every group before it is durable (ADR 0071).
-    fn close(&mut self, view: &View) -> io::Result<()> {
+    fn close(&mut self, view: &View) -> Result<(), PoisonCause> {
         // The build's version is the active segment's: open rolls away from an older active
         // segment before the writer starts (ADR 0064, rule 12).
         if self.active.ends_with_close || self.limits.format_version < codec::CLOSE_VERSION {
@@ -311,14 +315,15 @@ impl Writer {
             &path,
             Purpose::Close,
             Op::Append(frame),
-        )?;
-        call(view.storage.as_ref(), &path, Purpose::Close, Op::SyncData)?;
+        )
+        .and_then(|_| call(view.storage.as_ref(), &path, Purpose::Close, Op::SyncData))
+        .map_err(PoisonCause::io(Purpose::Close))?;
         self.active.length += length;
         self.active.ends_with_close = true;
         Ok(())
     }
 
-    fn seal(&mut self, view: &View) -> io::Result<()> {
+    fn seal(&mut self, view: &View) -> Result<(), PoisonCause> {
         self.write_pending(view, true)?;
         let storage = view.storage.as_ref();
         let path = segment_path(&view.dir, self.active.base);
@@ -329,11 +334,11 @@ impl Writer {
             self.active.length,
             &self.active.tails,
         );
-        for frame in run {
-            call(storage, &path, Purpose::Seal, Op::Append(frame))?;
-        }
-        call(storage, &path, Purpose::Seal, Op::SyncData)?;
-        Ok(())
+        run.into_iter()
+            .map(Op::Append)
+            .chain([Op::SyncData])
+            .try_for_each(|op| call(storage, &path, Purpose::Seal, op).map(drop))
+            .map_err(PoisonCause::io(Purpose::Seal))
     }
 }
 
@@ -494,12 +499,12 @@ fn dequeued(message: Option<Message>, seal: &mut Option<mpsc::Sender<()>>) -> Op
 }
 
 /// Marks the writer poisoned when a step panics (api.md, admission step 3).
-pub(super) struct PoisonOnPanic<'a>(pub &'a std::sync::atomic::AtomicBool);
+pub(super) struct PoisonOnPanic<'a>(pub &'a Poison);
 
 impl Drop for PoisonOnPanic<'_> {
     fn drop(&mut self) {
         if std::thread::panicking() {
-            self.0.store(true, std::sync::atomic::Ordering::Release);
+            let _ = self.0.set(PoisonCause::Panicked);
         }
     }
 }
@@ -554,7 +559,7 @@ struct Gathering {
 /// ends where the thread would block, or after one group, a roll, a seal, a close or poison.
 pub(super) struct Machine {
     pub view: Arc<View>,
-    pub poisoned: Arc<std::sync::atomic::AtomicBool>,
+    pub poisoned: Poison,
     pub writer: Writer,
     receiver: mpsc::Receiver<Message>,
     options: Arc<Options>,
@@ -581,7 +586,7 @@ pub(super) fn run(mut machine: Machine) {
 impl Machine {
     pub(super) fn new(
         view: Arc<View>,
-        poisoned: Arc<std::sync::atomic::AtomicBool>,
+        poisoned: Poison,
         writer: Writer,
         receiver: mpsc::Receiver<Message>,
         options: Arc<Options>,
@@ -661,13 +666,16 @@ impl Machine {
                     Some(request) => request,
                     None => {
                         if let Some(reply) = self.seal.take() {
-                            if self.writer.seal(&self.view).is_ok() {
-                                let _ = reply.send(());
-                                return Progress::Stopped(Stop::Sealed);
-                            }
-                            self.poisoned
-                                .store(true, std::sync::atomic::Ordering::Release);
-                            return Progress::Stopped(Stop::Poisoned);
+                            return Progress::Stopped(match self.writer.seal(&self.view) {
+                                Ok(()) => {
+                                    let _ = reply.send(());
+                                    Stop::Sealed
+                                }
+                                Err(cause) => {
+                                    let _ = self.poisoned.set(cause);
+                                    Stop::Poisoned
+                                }
+                            });
                         }
                         let message = match self.receive(Wait::Forever) {
                             Received::Message(message) => message,
@@ -767,17 +775,16 @@ impl Machine {
             return Progress::Worked;
         }
         // The group's frame waits for no sealer: an unfinished closing run waits for a later group.
-        if self.writer.write_pending(&self.view, false).is_err() {
+        if let Err(cause) = self.writer.write_pending(&self.view, false) {
             let deferred = self.deferred.take();
-            return self.poison(draft, deferred, true);
+            return self.poison(cause, draft, deferred, true);
         }
-        if self
+        let committed = self
             .writer
-            .commit(&self.view, self.clock.as_ref(), &mut draft)
-            .is_err()
-        {
+            .commit(&self.view, self.clock.as_ref(), &mut draft);
+        if let Err(cause) = committed {
             let deferred = self.deferred.take();
-            return self.poison(draft, deferred, false);
+            return self.poison(cause, draft, deferred, false);
         }
         Progress::Worked
     }
@@ -821,9 +828,10 @@ impl Machine {
                                 let rolled = self.writer.roll(&self.view, draft.base);
                                 #[cfg(test)]
                                 self.writer.rolls.lock().unwrap().push(started.elapsed());
-                                if rolled.is_err() {
+                                if let Err(cause) = rolled {
                                     let draft = std::mem::replace(draft, Draft::new(draft.base));
                                     return Taken::Stopped(self.poison(
+                                        cause,
                                         draft,
                                         Some(request),
                                         false,
@@ -854,11 +862,11 @@ impl Machine {
             Classification::Rejected(error) => {
                 request.answer(Err(error));
             }
-            Classification::LookupFailure => {
+            Classification::LookupFailure(cause) => {
                 draft.requests.push(request);
                 let draft = std::mem::replace(draft, Draft::new(draft.base));
                 let deferred = self.deferred.take();
-                return Taken::Stopped(self.poison(draft, deferred, false));
+                return Taken::Stopped(self.poison(cause, draft, deferred, false));
             }
         }
         Taken::Staged
@@ -868,20 +876,34 @@ impl Machine {
     /// synced, so only then may a close frame say so (ADR 0071). Nothing is retried after a
     /// failure (ADR 0004).
     fn shut_down(&mut self) -> Progress {
-        let closed = self.writer.write_pending(&self.view, true).is_ok()
-            && !self.poisoned.load(std::sync::atomic::Ordering::Acquire)
-            && self.writer.close(&self.view).is_ok();
-        if closed {
-            return Progress::Stopped(Stop::Closed);
-        }
-        self.poisoned
-            .store(true, std::sync::atomic::Ordering::Release);
-        Progress::Stopped(Stop::Poisoned)
+        let closed =
+            self.writer
+                .write_pending(&self.view, true)
+                .and_then(|()| match self.poisoned.get() {
+                    // A step that ran while the caller's thread unwound counts as panicked.
+                    Some(cause) => Err(*cause),
+                    None => self.writer.close(&self.view),
+                });
+        Progress::Stopped(match closed {
+            Ok(()) => Stop::Closed,
+            Err(cause) => {
+                let _ = self.poisoned.set(cause);
+                Stop::Poisoned
+            }
+        })
     }
 
-    fn poison(&mut self, draft: Draft, current: Option<Request>, unwritten: bool) -> Progress {
+    fn poison(
+        &mut self,
+        cause: PoisonCause,
+        draft: Draft,
+        current: Option<Request>,
+        unwritten: bool,
+    ) -> Progress {
         self.writer.keys.stop_building();
-        poison(&self.poisoned, draft, current, unwritten);
+        // Before any answer, so that a caller that sees the failure finds its cause.
+        let _ = self.poisoned.set(cause);
+        poison(draft, current, unwritten);
         let refuse = |message| {
             if let Message::Append(request) = message {
                 request.answer(Err(CommitError::Poisoned));
@@ -907,7 +929,12 @@ enum Taken {
 
 impl Writer {
     /// A failed write or flush leaves every request of the draft unanswered.
-    fn commit(&mut self, view: &View, clock: &dyn Clock, draft: &mut Draft) -> io::Result<()> {
+    fn commit(
+        &mut self,
+        view: &View,
+        clock: &dyn Clock,
+        draft: &mut Draft,
+    ) -> Result<(), PoisonCause> {
         let base = draft.base;
         #[cfg(test)]
         let mut timeline = crate::pipeline::Group::new(base, draft.requests.len());
@@ -952,7 +979,7 @@ impl Writer {
         });
         #[cfg(test)]
         timeline.mark(3);
-        result?;
+        result.map_err(PoisonCause::io(Purpose::Group))?;
         self.append_time = group.append_time;
         let span = GroupSpan::of(self.active.length, length, &group);
         self.active.length += length as u64;
@@ -1003,13 +1030,7 @@ impl Writer {
 
 /// `unwritten`: the writer failed before it wrote any byte of the draft's group, so its
 /// requests and waiters get `Poisoned` rather than `Indeterminate`.
-fn poison(
-    poisoned: &std::sync::atomic::AtomicBool,
-    draft: Draft,
-    current: Option<Request>,
-    unwritten: bool,
-) {
-    poisoned.store(true, std::sync::atomic::Ordering::Release);
+fn poison(draft: Draft, current: Option<Request>, unwritten: bool) {
     let outcome = || {
         if unwritten {
             CommitError::Poisoned
