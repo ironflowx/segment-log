@@ -108,6 +108,7 @@ We chose this because class A is the only `Corrupt` with a crash explanation, an
 
 ## Consequences
 
+- [Issue 232](https://github.com/ironflowx/segment-log/issues/232) changes two things from 0.4.0. A directory with no segment is a usage error for every subcommand, where `verify` used to call it healthy, and the tool creates no `LOCK` there. `verify` also lists each segment with its format version, so that an operator can tell whether a binary can be rolled back. The list is an added field, so the JSON `schema` stays 1.
 - [ADR 0071](0071-a-clean-drop-writes-a-close-frame.md) amends this decision. A class F plan whose only room is blocked by a close-frame proof first copies that proof past the seal run.
 - [ADR 0068](0068-open-refuses-damage-with-acknowledged-groups-after-it.md) amends this decision. It adds class F, an unsealed newest segment with acknowledged group frames after the damage, whose `truncate` plan is always lossy.
 - Accepted by the owner on 2026-11-19 for the 0.1 release ([issue 133](https://github.com/ironflowx/segment-log/issues/133)).

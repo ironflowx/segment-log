@@ -11,6 +11,11 @@ Each release lists its API breaks with a migration note, its format version bump
 ### Added
 
 - **The error enums are `std` errors, and the handles have `Debug`** ([issue 230](https://github.com/ironflowx/segment-log/issues/230)). `AppendError`, `CommitError`, `OpenError`, `ReadError` and `SealError` implement `Display` and `std::error::Error`, so `?` turns them into `Box<dyn Error>`. `OpenError::Io` and `ReadError::Io` give the I/O error as `source`. `SegmentLog`, `LogReader` and `Pending` implement `Debug`, so `unwrap_err` compiles on the results that hold them. The text is not API.
+- **`repair verify` and `repair truncate` list every segment** with its base offset, format version, whether it is sealed, and its length ([issue 232](https://github.com/ironflowx/segment-log/issues/232)). An operator can now see whether a new build has written a later format version before rolling the binary back ([operators.md](docs/operators.md#upgrade-and-rollback)). The JSON gains the field `segments`, and `schema` stays 1.
+
+### Fixed
+
+- **`repair` no longer calls a directory with no segment healthy** ([issue 232](https://github.com/ironflowx/segment-log/issues/232)). `verify` on such a directory, as a mistyped `--dir` can name, exited 0 with "no damage" and left a `LOCK` file there. `truncate` exited 3. Both now exit 2 and create no file.
 
 No format change. The protocol versions are unchanged.
 

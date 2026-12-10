@@ -1,7 +1,9 @@
 //! `segment-log-server repair`: the operator repair command of ADR 0065. api.md's "Operator
 //! repair" section is the only source for its flags, exit codes and JSON output.
 
-use segment_log_core::repair::{self, Apply, Error, Finding, FrameInfo, Outcome, Plan};
+use segment_log_core::repair::{
+    self, Apply, Error, Finding, FrameInfo, Outcome, Plan, SegmentInfo,
+};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -101,6 +103,13 @@ pub fn main(args: impl Iterator<Item = String>) -> ExitCode {
             );
             return ExitCode::from(EXIT_LOCKED);
         }
+        Err(Error::NoSegment) => {
+            eprintln!(
+                "segment-log-server repair: {}: the directory holds no segment",
+                command.dir.display()
+            );
+            return ExitCode::from(EXIT_USAGE);
+        }
         Err(Error::Io(error)) => {
             eprintln!(
                 "segment-log-server repair: {}: {error}",
@@ -132,6 +141,19 @@ pub fn main(args: impl Iterator<Item = String>) -> ExitCode {
 fn text(outcome: &Outcome) -> String {
     let report = &outcome.report;
     let mut out = String::new();
+    for s in &report.segments {
+        out += &format!(
+            "segment {}: format version {}, {}, {} bytes\n",
+            s.segment,
+            s.format_version.map_or("unknown".into(), |v| v.to_string()),
+            match s.sealed {
+                Some(true) => "sealed",
+                Some(false) => "not sealed",
+                None => "not known if sealed",
+            },
+            s.bytes
+        );
+    }
     for f in &report.findings {
         out += &format!(
             "{} segment {} position {}: {}\n",
@@ -192,14 +214,16 @@ fn text(outcome: &Outcome) -> String {
 
 fn json(command: &str, outcome: &Outcome) -> String {
     let report = &outcome.report;
+    let segments: Vec<_> = report.segments.iter().map(segment).collect();
     let findings: Vec<_> = report.findings.iter().map(finding).collect();
     let frames: Vec<_> = report.frames.iter().map(frame).collect();
     format!(
-        "{{\"schema\":1,\"command\":\"{command}\",\"findings\":[{}],\"frames\":[{}],\"plan\":{},\"refusal\":{}}}",
+        "{{\"schema\":1,\"command\":\"{command}\",\"findings\":[{}],\"frames\":[{}],\"plan\":{},\"refusal\":{},\"segments\":[{}]}}",
         findings.join(","),
         frames.join(","),
         outcome.plan.as_ref().map_or("null".into(), plan),
-        outcome.refusal.as_deref().map_or("null".into(), string)
+        outcome.refusal.as_deref().map_or("null".into(), string),
+        segments.join(",")
     )
 }
 
@@ -221,6 +245,16 @@ fn plan(p: &Plan) -> String {
             .as_ref()
             .map_or("null".into(), |b| string(&b.display().to_string())),
         p.applied
+    )
+}
+
+fn segment(s: &SegmentInfo) -> String {
+    format!(
+        "{{\"segment\":{},\"format_version\":{},\"sealed\":{},\"bytes\":{}}}",
+        s.segment,
+        s.format_version.map_or("null".into(), |v| v.to_string()),
+        s.sealed.map_or("null".into(), |v| v.to_string()),
+        s.bytes
     )
 }
 
