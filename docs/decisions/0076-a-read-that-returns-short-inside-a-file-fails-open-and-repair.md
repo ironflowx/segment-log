@@ -54,15 +54,16 @@ Option B beat option A because the cost is one length comparison at reads open a
 
 ## Consequences
 
+- Enforcement names the fault sweep of [PR 267](https://github.com/ironflowx/segment-log/pull/267) in place of the directed tests it replaced. The Decision is unchanged.
 - Amends ADR 0072: a storage that returns a read short inside a file gets an I/O error from open and repair, not a truncation. Every other breach of the contract still gets only the log's CRC checks.
 - A storage supplied through the `simulation` feature that returns such reads now gets `Io` from open where it used to get a log, possibly with fewer records.
 - A short read of an older segment's locator or footer, or of the group frame that gives the newest append time, fails with `Io` instead of `Corrupt`.
 - Each new read that open or repair adds must use the exact read when its range lies inside the file. A reviewer checks this as I1–I10.
-- The read path's own lookups of sealed segments keep their behavior: a frame they cannot read whole fails that `read` with `Corrupt` and changes nothing. [Issue 240](https://github.com/ironflowx/segment-log/issues/240) extends the fault sweep at open to short reads on every read.
+- The read path's own lookups of sealed segments keep their behavior: a frame they cannot read whole fails that `read` with `Corrupt` and changes nothing. The fault sweep covers every read that open makes ([issue 240](https://github.com/ironflowx/segment-log/issues/240)).
 
 ## Enforcement
 
-Tests in `segment-log-core/src/acceptance/`: `OPEN-FAULTS` in `open_faults.rs` and `seal/sealed_open.rs` makes each whole read of the scan, the newest header, an older segment's locator, footer and closing run, and a sealed newest or second-newest segment's locator and footer return short, and checks that open fails with `Io` of kind `UnexpectedEof` and changes no file. `REPAIR-VERIFY-CLEAN` and `REPAIR-VERIFY-CLASSES` in `repair.rs` do the same for `verify` and the plan of `truncate`.
+Tests in `segment-log-core/src/acceptance/`: `OPEN-FAULTS` in `open_faults.rs` makes each read of `SegmentLog::open` and `LogReader::open` return nothing, over 13 layouts of a log, and checks that the open fails with `Io` of kind `UnexpectedEof`, or with `Corrupt` for the header read above, and changes no file, except that `SegmentLog::open` may already have created the log or removed a torn header. `OPEN-FAULTS` in `seal/sealed_open.rs` makes the locator and footer reads of a sealed newest or second-newest segment that holds a bad group return short, and checks for `Io` of kind `UnexpectedEof`. `REPAIR-VERIFY-CLEAN` and `REPAIR-VERIFY-CLASSES` in `repair.rs` do the same for `verify` and the plan of `truncate`.
 
 ## Revisit if
 
