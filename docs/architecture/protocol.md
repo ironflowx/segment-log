@@ -121,7 +121,7 @@ Request body (12 bytes): `from` (8), `max` (4). Answer fields after the status: 
 | … | `key_len` | idempotency key |
 | … | `payload_len` | payload |
 
-The records are those of `read(from, max)`, cut to the [size cap](#size-cap). A client reads on from the offset after the last record it got.
+The records are those of `read(from, max)`, cut to the [size cap](#size-cap). The server reads them with [`read_within`](api.md#target-signatures-and-defaults) and `frame_cap` as the byte limit, so `frame_cap` bounds what one `Read` costs the server, however large `max` is ([ADR 0078](../decisions/0078-a-read-can-stop-at-a-byte-limit-and-always-returns-one-record.md)). A client reads on from the offset after the last record it got.
 
 ### Watermark
 

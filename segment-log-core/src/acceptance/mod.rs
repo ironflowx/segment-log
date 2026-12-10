@@ -35,6 +35,8 @@ mod sealed_keys;
 
 mod summary_open;
 
+mod read_within;
+
 mod seal;
 
 mod stepped;

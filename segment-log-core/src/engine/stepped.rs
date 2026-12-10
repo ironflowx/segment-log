@@ -87,6 +87,16 @@ impl SteppedLog {
         self.view.read(from, max)
     }
 
+    /// As [`SegmentLog::read_within`].
+    pub fn read_within(
+        &self,
+        from: LogOffset,
+        max: usize,
+        max_bytes: usize,
+    ) -> Result<Vec<Record>, ReadError> {
+        self.view.read_within(from, max, max_bytes)
+    }
+
     /// Runs one step of `task`.
     pub fn step(&mut self, task: Task) -> Step {
         let Some(machine) = &mut self.machine else {

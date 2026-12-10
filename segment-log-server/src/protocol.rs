@@ -335,6 +335,8 @@ pub fn encode_answer(kind: u8, answer: &Answer) -> Vec<u8> {
                 }
             }
             Answer::Read(records) => {
+                let len = 4 + records.iter().map(read_entry_len).sum::<usize>();
+                w.0.reserve_exact(len);
                 w.u32(len32(records.len()));
                 for record in *records {
                     let key = record.key.as_deref().unwrap_or_default();
@@ -390,11 +392,15 @@ pub fn encode_answer(kind: u8, answer: &Answer) -> Vec<u8> {
     w.finish(kind | ANSWER_BIT)
 }
 
-/// The `max` to pass to the core's `read`. No answer within `frame_cap` holds more records than
-/// this, because every entry has at least a one-byte stream id; a larger `max` would only make the
-/// core collect records the answer then drops.
+/// The `max` to pass to the core's `read_within`. No answer within `frame_cap` holds more records
+/// than this, because every entry has at least a one-byte stream id; a larger `max` would only make
+/// the core copy more of the newest segment's list of groups (ADR 0078).
 pub fn read_limit(max: u32, frame_cap: usize) -> usize {
     (max as usize).min(frame_cap / (READ_ENTRY_LEN + 1))
+}
+
+fn read_entry_len(r: &Record) -> usize {
+    READ_ENTRY_LEN + r.stream.len() + r.key.as_ref().map_or(0, Vec::len) + r.payload.len()
 }
 
 /// How many of `records` a `Read` answer holds: the longest prefix within `frame_cap`, and at least
@@ -404,10 +410,7 @@ pub fn fitting_records(records: &[Record], frame_cap: usize) -> usize {
     let fit = records
         .iter()
         .take_while(|r| {
-            len += READ_ENTRY_LEN
-                + r.stream.len()
-                + r.key.as_ref().map_or(0, Vec::len)
-                + r.payload.len();
+            len += read_entry_len(r);
             len <= frame_cap
         })
         .count();

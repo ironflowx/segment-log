@@ -13,7 +13,7 @@ pub(super) struct View {
     pub read_window: u64,
 }
 
-/// The group frame that a read last stopped inside, with its CRC checked, so that the reads that
+/// The group frame that a read last stopped inside or just before, with its CRC checked, so that the reads that
 /// go on from there read no storage and check no CRC (ADR 0074). A view holds one, of at most
 /// the group body limit.
 pub(super) struct HeldFrame {
@@ -441,6 +441,15 @@ impl View {
     }
 
     pub(super) fn read(&self, from: LogOffset, max: usize) -> Result<Vec<Record>, ReadError> {
+        self.read_within(from, max, usize::MAX)
+    }
+
+    pub(super) fn read_within(
+        &self,
+        from: LogOffset,
+        max: usize,
+        max_bytes: usize,
+    ) -> Result<Vec<Record>, ReadError> {
         let end = from.saturating_add(max as u64);
         let (sealed, newest_base, newest) = {
             let state = self.published.lock().unwrap();
@@ -455,10 +464,14 @@ impl View {
                 overlapping(&state.newest.spans, from, end).to_vec(),
             )
         };
-        let mut records = Vec::new();
+        let mut batch = Batch {
+            records: Vec::new(),
+            max,
+            left: max_bytes,
+        };
         for segment in &sealed {
-            if self.read_sealed(segment, from, max, &mut records)? {
-                return Ok(records);
+            if self.read_sealed(segment, from, &mut batch)? {
+                return Ok(batch.records);
             }
         }
         let mut rest = newest.as_slice();
@@ -473,14 +486,14 @@ impl View {
             let (frames, after) = rest.split_at(run);
             rest = after;
             let done = match frames {
-                [alone] => self.collect(newest_base, alone, from, max, &mut records)?,
-                _ => self.collect_run(newest_base, frames, from, max, &mut records)?,
+                [alone] => self.collect(newest_base, alone, from, &mut batch)?,
+                _ => self.collect_run(newest_base, frames, from, &mut batch)?,
             };
             if done {
-                return Ok(records);
+                return Ok(batch.records);
             }
         }
-        Ok(records)
+        Ok(batch.records)
     }
 
     /// Reads group frames of the newest segment that follow one another with one read.
@@ -489,8 +502,7 @@ impl View {
         segment: u64,
         frames: &[GroupSpan],
         from: u64,
-        max: usize,
-        records: &mut Vec<Record>,
+        batch: &mut Batch,
     ) -> Result<bool, ReadError> {
         let (first, last) = (&frames[0], &frames[frames.len() - 1]);
         let length = last.position + u64::from(last.length) - first.position;
@@ -506,7 +518,7 @@ impl View {
             let at = (span.position - first.position) as usize;
             // A short read leaves a frame cut or missing, and the frame's check reports it.
             let frame = bytes.get(at..at + span.length as usize).unwrap_or_default();
-            if self.decode(segment, span, frame, from, max, records)? {
+            if self.decode(segment, span, frame, from, batch)? {
                 return Ok(true);
             }
         }
@@ -532,18 +544,17 @@ impl View {
     }
 
     /// Reads a sealed segment's records from `from` through its kept frames and the windows
-    /// between them, and returns whether `records` holds `max`.
+    /// between them, and returns whether `batch` is full.
     fn read_sealed(
         &self,
         segment: &SealedSegment,
         from: u64,
-        max: usize,
-        records: &mut Vec<Record>,
+        batch: &mut Batch,
     ) -> Result<bool, ReadError> {
         let kept = self.spans(segment)?;
         let first = kept.partition_point(|k| k.base <= from).saturating_sub(1);
         for (i, k) in kept.iter().enumerate().skip(first) {
-            if k.end() > from && self.collect(segment.base, k, from, max, records)? {
+            if k.end() > from && self.collect(segment.base, k, from, batch)? {
                 return Ok(true);
             }
             let after = kept
@@ -562,8 +573,8 @@ impl View {
             for span in spans.iter().filter(|span| span.end() > from) {
                 let inside = (span.position - at) as usize;
                 let done = match bytes.get(inside..inside + span.length as usize) {
-                    Some(frame) => self.decode(segment.base, span, frame, from, max, records)?,
-                    None => self.collect(segment.base, span, from, max, records)?,
+                    Some(frame) => self.decode(segment.base, span, frame, from, batch)?,
+                    None => self.collect(segment.base, span, from, batch)?,
                 };
                 if done {
                     return Ok(true);
@@ -578,8 +589,7 @@ impl View {
         segment: u64,
         span: &GroupSpan,
         from: u64,
-        max: usize,
-        records: &mut Vec<Record>,
+        batch: &mut Batch,
     ) -> Result<bool, ReadError> {
         let held = self.held.lock().unwrap().clone();
         let frame = match held {
@@ -613,8 +623,9 @@ impl View {
         let entries = entries
             .iter()
             .map(|&at| codec::entry_at(&frame.bytes, at as usize));
-        let done = copy(span.base + first as u64, entries, max, records);
-        if records
+        let done = batch.copy(span.base + first as u64, entries);
+        if batch
+            .records
             .last()
             .is_some_and(|last| last.offset + 1 < span.end())
         {
@@ -650,36 +661,46 @@ impl View {
         span: &GroupSpan,
         bytes: &[u8],
         from: u64,
-        max: usize,
-        records: &mut Vec<Record>,
+        batch: &mut Batch,
     ) -> Result<bool, ReadError> {
         let group = self.group(segment, span, bytes)?;
         let first = from.saturating_sub(span.base);
         let entries = group.entries.into_iter().skip(first as usize);
-        Ok(copy(span.base + first, entries, max, records))
+        Ok(batch.copy(span.base + first, entries))
     }
 }
 
-/// Copies records that follow one another from `offset` on, and returns whether `records` holds
-/// `max`.
-fn copy<'a>(
-    offset: u64,
-    entries: impl Iterator<Item = codec::Entry<'a>>,
+/// The records that one read returns, and the room that its two limits leave.
+struct Batch {
+    records: Vec<Record>,
     max: usize,
-    records: &mut Vec<Record>,
-) -> bool {
-    // Not `(offset..).zip`: an open range steps past the last offset, which can be `u64::MAX`.
-    for (i, entry) in entries.enumerate() {
-        records.push(Record {
-            offset: offset + i as u64,
-            stream: entry.stream.to_vec(),
-            revision: entry.revision,
-            key: entry.key.map(<[u8]>::to_vec),
-            payload: entry.payload.to_vec(),
-        });
-        if records.len() == max {
-            return true;
+    /// The bytes of stream ids, keys and payloads that the next records may hold.
+    left: usize,
+}
+
+impl Batch {
+    /// Copies records that follow one another from `offset` on, and returns whether the batch is
+    /// full. The first record of a batch is copied whatever its size.
+    fn copy<'a>(&mut self, offset: u64, entries: impl Iterator<Item = codec::Entry<'a>>) -> bool {
+        // Not `(offset..).zip`: an open range steps past the last offset, which can be `u64::MAX`.
+        for (i, entry) in entries.enumerate() {
+            let size = entry.stream.len() + entry.key.map_or(0, <[u8]>::len) + entry.payload.len();
+            if size > self.left && !self.records.is_empty() {
+                return true;
+            }
+            self.records.push(Record {
+                offset: offset + i as u64,
+                stream: entry.stream.to_vec(),
+                revision: entry.revision,
+                key: entry.key.map(<[u8]>::to_vec),
+                payload: entry.payload.to_vec(),
+            });
+            self.left = self.left.saturating_sub(size);
+            // With no room left the next record cannot fit, because a stream id is never empty.
+            if self.records.len() == self.max || self.left == 0 {
+                return true;
+            }
         }
+        false
     }
-    false
 }

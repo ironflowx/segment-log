@@ -1,6 +1,7 @@
 //! The log a server serves: the writer, or with `--read-only` a view of a sealed log that writes
 //! nothing to the volume (ADR 0060).
 
+use crate::protocol;
 use segment_log_core::{
     AppendError, LogOffset, LogReader, Pending, ReadError, Record, SealError, SegmentLog,
     StreamHead, Submit,
@@ -20,10 +21,19 @@ impl Log {
         }
     }
 
-    pub fn read(&self, from: LogOffset, max: usize) -> Result<Vec<Record>, ReadError> {
+    /// The records for one `Read` answer, whose field bytes are within `frame_cap` unless there is
+    /// only one record. [`protocol::fitting_records`] still cuts them, because the answer holds
+    /// more for each record than its fields.
+    pub fn read(
+        &self,
+        from: LogOffset,
+        max: u32,
+        frame_cap: usize,
+    ) -> Result<Vec<Record>, ReadError> {
+        let max = protocol::read_limit(max, frame_cap);
         match self {
-            Log::Writer(log) => log.read(from, max),
-            Log::Reader(log) => log.read(from, max),
+            Log::Writer(log) => log.read_within(from, max, frame_cap),
+            Log::Reader(log) => log.read_within(from, max, frame_cap),
         }
     }
 
