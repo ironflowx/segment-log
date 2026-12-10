@@ -64,6 +64,7 @@ We accept a process per log and two threads per connection, in exchange for a sm
 
 ## Consequences
 
+- Amended by [ADR 0079](0079-a-poisoned-writer-keeps-its-cause-and-the-server-says-why-it-stops.md): the server prints why it stops to stderr. The exit statuses do not change.
 - [#254](https://github.com/ironflowx/segment-log/pull/254) corrects the Enforcement section: `make deps` now checks the server's dependencies.
 - [Issue 226](https://github.com/ironflowx/segment-log/issues/226): `--max-connections` is at least 1. With 0 the server listened and closed every connection.
 - 2026-11-18: the `repair` subcommand that [ADR 0065](0065-the-repair-tool-truncates-only-the-newest-segment.md) adds is built ([#146](https://github.com/ironflowx/segment-log/pull/146), [#147](https://github.com/ironflowx/segment-log/pull/147), [#148](https://github.com/ironflowx/segment-log/pull/148)). Its flags and exit codes are in [api.md](../architecture/api.md#operator-repair). The serve command line is unchanged.
