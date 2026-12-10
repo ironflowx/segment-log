@@ -1,0 +1,18 @@
+{
+  "disableClaudeAiConnectors": true,
+  "enabledPlugins": {
+    "cowork-plugin-management@synced": false
+  },
+  "skillOverrides": {
+    "brand-guidelines": "user-invocable-only",
+    "docx": "user-invocable-only",
+    "google-workspace": "user-invocable-only",
+    "html-it": "user-invocable-only",
+    "import-memory": "user-invocable-only",
+    "morning": "user-invocable-only",
+    "pdf": "user-invocable-only",
+    "pptx": "user-invocable-only",
+    "theme-factory": "user-invocable-only",
+    "xlsx": "user-invocable-only"
+  }
+}

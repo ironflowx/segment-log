@@ -1,6 +1,6 @@
 # Implement a behavior with acceptance tests
 
-This document is the source for the scenario-first workflow ([ADR 0039](decisions/0039-scenario-first-acceptance-tests-in-native-rust.md)). It applies to every implementation milestone, starting with M1. M0's CI evidence covers repository readiness.
+This document is the source for the scenario-first workflow ([ADR 0039](decisions/0039-scenario-first-acceptance-tests-in-native-rust.md)). It applies to every change of behavior.
 
 Other facts have their own sources. The [test contract](architecture/testing.md) defines the crash model, the oracle, the required cases and their case IDs, and the [coverage status](architecture/testing.md#milestone-acceptance-coverage). The [API](architecture/api.md) defines signatures, defaults and outcomes. The [format](architecture/format.md) defines field widths.
 
@@ -218,30 +218,13 @@ From M3, rerun the M1 scenarios through their fixtures with a small `roll_bytes`
 - [Zero linger](architecture/api.md#option-validation) governs queued submits in deterministic group scenarios.
 - [Read boundaries](architecture/api.md#target-signatures-and-defaults) govern `READ-BOUNDED`.
 
-## Start M1
-
-Build the simulated storage, its self-tests and the first scenario together. The first scenario is the example under [Write scenarios as Rust tests](#write-scenarios-as-rust-tests). It needs the minimal open, append, wait, read and watermark path, and `Empty` at revision 0. It also checks that the group makes exactly one data flush.
-
-Then add slices in dependency order:
-
-1. Crash and reopen after an ack under each simulated crash mode. The record keeps its offset, revision, stream, key and payload. A `PowerLoss` right after reopen gives the same log. Add the hand-made recovery fixtures and the faults during open.
-2. Expected revisions and whole-submit rejection, including a rejected revision that uses no offset.
-3. Key classification against durable records: repeated keys, key scope, conflicts, mixed submits and fully matching retries.
-4. The same classification against pending records, then pending and regrouped retries that wait for durability.
-5. Admission: options, precedence, budgets, size refusals, charges and reservation lifetime.
-6. Poisoning and lookup failures, then `Drop`.
-7. Open boundaries and locking, then the real-process harness.
-8. The randomized trace oracle across all groups, and its scheduled long run.
-
-Keep roll, sealing, `LogReader` and transport behavior in their [assigned milestones](prd.md#milestones).
-
 ## M6 transport scenarios
 
 M6 adds Go-client scenarios for the cases in [M6 transport order and conformance](architecture/testing.md#m6-transport-order-and-conformance). Keep the conformance cases as data that both transports and the Go client share. Do not port the core's crash scenarios to Go. The `conformance` job in CI builds the server and runs the cases with the Go client over a Unix socket on Linux and macOS, and over the vsock loopback on Linux.
 
 ## Evidence
 
-Acceptance scenarios give correctness evidence. Each milestone also needs its own completion artifacts. M1 needs the syscall, directory-sync and Linux benchmark artifacts in the [completion gate](architecture/testing.md#m1-completion-gate). Later gates keep their own measurement, fuzzing, transport and deployment evidence. Keep missing evidence separate from a measured performance miss, under the milestone's pass criteria.
+Acceptance scenarios give correctness evidence. Each milestone also needs its own completion artifacts. M1 needs the syscall, directory-sync and Linux benchmark artifacts in the [completion gate](evidence/m1/gate.md#m1-completion-gate). Later gates keep their own measurement, fuzzing, transport and deployment evidence. Keep missing evidence separate from a measured performance miss, under the milestone's pass criteria.
 
 The [evidence workflow](../.github/workflows/evidence.yml) runs each capture below as one job, so that a capture needs no local Linux host. Two capture M1 evidence:
 

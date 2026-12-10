@@ -1,8 +1,17 @@
 # Evidence
 
-One row per investigation. Each record states its question, host, date, the commits it measured, and the numbers it relies on. Update a row when a later run changes its verdict ([CLAUDE.md](../../CLAUDE.md#evidence)).
+One row per investigation.
 
-Raw run output (logs, traces, TSVs) is not kept in this repository, nor in its history. The raw files of the records written before 2026-11-19 are frozen in [segment-log-evidence](https://github.com/ironflowx/segment-log-evidence/tree/dc1a230a4b0e7bd70fec1963473ddd7cb2733c1c), under the same paths as here, and the records link to them there. A path a record names in plain text, without a link, is a path in that archive; its directory names keep the commit hashes from before the history rewrite of 2026-11-19.
+## Rules for a record
+
+- **Raw run output never goes in the repository.** Benchmark and capture scripts write logs, traces, TSVs and build output to a scratch directory outside `docs/evidence/`; `docs/evidence/.gitignore` refuses anything but `.md`, `.sh` and `.py`.
+- **Commit one record per investigation:** a `README.md` that states the question, the host (CPU, drive model and firmware), the date, the commits measured, the numbers it relies on as a table, and the verdict. Commit the driver script beside it if one produced the run.
+- **Add a row below** for every new record, and update the row when a later run changes the verdict.
+- **A verdict names the host it holds on.** Hosted and container runs do not settle a latency bound; the owner decides when a hosted miss is accepted. Before citing a benchmark, check that it reaches the changed code (an empty-log benchmark never ran the #194 open-time fix).
+
+## The raw files of older records
+
+The history was rewritten once to remove raw run output. The raw files of the records written before 2026-11-19 are frozen in [segment-log-evidence](https://github.com/ironflowx/segment-log-evidence/tree/dc1a230a4b0e7bd70fec1963473ddd7cb2733c1c), under the same paths as here, and the records link to them there. Do not add to that archive. A path a record names in plain text, without a link, is a path in that archive; its directory names keep the commit hashes from before the history rewrite of 2026-11-19.
 
 ## Milestones
 
@@ -10,6 +19,7 @@ Raw run output (logs, traces, TSVs) is not kept in this repository, nor in its h
 | --- | --- | --- | --- | --- |
 | [m1](m1/README.md) | Keep the M1 slice PR evidence and its provenance limits | Mac; GitHub runner | — | Archive of slices 0–9. Some early red outputs are missing. It does not establish M1 completion. |
 | [m1/completion](m1/completion.md) | Evidence for each M1 completion gate item on the final tree | GitHub runner; Docker on Mac; Mac | 2026-11-10 | All four gate items pass. 198,198 and 424,813 records/s. Paced p99 within bound in 4 of 5 runs (Docker), 0 of 5 (hosted). |
+| [m1/gate](m1/gate.md) | The M1 completion gate, its coverage table and its build order | — | 2026-11-10 | Passed. Moved out of testing.md and acceptance-tests.md on 2026-12-09. |
 | [m1/latency](m1/latency/README.md) | Why append p99 misses its bound, and whether a CRC byte table helps | Hetzner CCX23 VM | — | CRC table cut p50 16.551 → 15.558 ms and reopen 2,048 → 1,366 ms. p99 not improved. Every run misses the bound. |
 | [m1/slice9](m1/slice9.md) | Threaded trace oracle and M1 coverage audit | Mac | — | 2,700 scenarios over 100 seeds pass. Seed 1000 found a harness bug, now fixed. No production defect. |
 | [m1/slice10](m1/slice10.md) | Earlier M1 completion evidence, before the issue 20 changes | Docker on Mac; Mac | — | Syscall and directory checks pass. About 150k records/s. Every run misses the latency bound. The completion record replaces it. |
