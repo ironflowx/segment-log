@@ -21,15 +21,17 @@ jobs:
     runs-on: ${{ matrix.os }}
     env:
       SEGMENT_LOG_TRACE_SEEDS: '100'
-      SEGMENT_LOG_TRACE_SEED: '10000'
       SEGMENT_LOG_TRACE_ARTIFACT_DIR: ${{ github.workspace }}/.audit/trace-failures
       SEGMENT_LOG_PROCESS_REPETITIONS: '30'
-      SEGMENT_LOG_PROCESS_SEED: '10000'
       SEGMENT_LOG_TRACE_DRILL: ${{ inputs.drill && '1' || '0' }}
       SEGMENT_LOG_PROCESS_DRILL: ${{ inputs.drill && '1' || '0' }}
     steps:
       - uses: actions/checkout@v7
       - run: rustup toolchain install
+      # Each run takes the seeds after the last run's.
+      - run: |
+          echo "SEGMENT_LOG_TRACE_SEED=$((GITHUB_RUN_NUMBER * SEGMENT_LOG_TRACE_SEEDS))" >> "$GITHUB_ENV"
+          echo "SEGMENT_LOG_PROCESS_SEED=$((GITHUB_RUN_NUMBER * SEGMENT_LOG_PROCESS_REPETITIONS))" >> "$GITHUB_ENV"
       - run: cargo test -p segment-log-core --lib acceptance::seeded::threaded_seeded_traces_long_run -- --ignored --exact --nocapture
       # A trace failure must not hide the process result, and a drill needs both artifacts.
       - if: ${{ !cancelled() }}
@@ -72,6 +74,29 @@ jobs:
           if-no-files-found: ignore
           retention-days: 3
           compression-level: 9
+  # One platform: the simulation makes no system call, so a seed gives the same run on each.
+  stepped-long-run:
+    name: Stepped long run
+    if: ${{ !inputs.drill }}
+    timeout-minutes: 30
+    runs-on: ubuntu-26.04
+    env:
+      SEGMENT_LOG_STEPPED_SEEDS: '4000'
+      SEGMENT_LOG_TRACE_ARTIFACT_DIR: ${{ github.workspace }}/.audit/stepped-failures
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install
+      - run: |
+          export SEGMENT_LOG_STEPPED_SEED=$((GITHUB_RUN_NUMBER * SEGMENT_LOG_STEPPED_SEEDS))
+          cargo test -p segment-log-core --features simulation --test simulation seeded_runs_crash_and_recover_what_they_acknowledged -- --exact --nocapture
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: stepped-failures
+          path: .audit/stepped-failures
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 3
   drill-replay:
     # No matrix expression here: a skipped job would show it unexpanded. The matrix value is appended.
     name: Drill replay

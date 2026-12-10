@@ -37,12 +37,13 @@ We will write the log ourselves and use only `std` in the core crate (option A).
 
 ## Consequences
 
+- [Issue 237](https://github.com/ironflowx/segment-log/issues/237) corrects the Enforcement section: `make deps` now checks the rule.
 - Read `open-wal`'s book for the physical contract. Do not link it.
 - The CRC-32C table and the queue are written here or come from `std`.
 
 ## Enforcement
 
-None. A CI step that fails when `segment-log-core/Cargo.toml` has a `[dependencies]` entry would enforce it. Until then, a reviewer checks the manifest.
+`make deps`, which `make check` and so CI's `check` job run, fails when `cargo tree` finds a runtime dependency of `segment-log-core` on any platform, with any feature.
 
 ## Revisit if
 

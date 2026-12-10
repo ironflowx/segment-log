@@ -2,14 +2,14 @@
 # `make` lists the targets: it prints each target's `## ` comment.
 # foundation's Makefile has the same shape and shared targets; keep the two alike.
 .DEFAULT_GOAL := help
-.PHONY: help check fmt lint test test-scripts test-rolls test-simulation doc clean release-prep release release-dry-run build musl
+.PHONY: help check fmt lint deps test test-scripts test-rolls test-simulation doc clean release-prep release release-dry-run build musl
 
 help: ## Show the available targets and how to use them
 	@echo 'Usage: make [target] [VERSION=x.y.z]'
 	@echo
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z_-]+:.*## / {printf "  %-16s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
-check: test-scripts lint test test-rolls test-simulation ## Run everything CI's check job runs; run it before you push
+check: test-scripts deps lint test test-rolls test-simulation ## Run everything CI's check job runs; run it before you push
 
 fmt: ## Format all crates in place
 	cargo fmt --all
@@ -17,6 +17,13 @@ fmt: ## Format all crates in place
 lint: ## Check formatting and run clippy with warnings as errors
 	cargo fmt --all --check
 	cargo clippy --workspace --all-targets -- -D warnings
+
+# The names of a package and its runtime dependencies, on every platform and with every feature.
+crates = cargo tree -p $(1) -e normal --all-features --target all --prefix none | cut -d' ' -f1 | sort -u | xargs
+
+deps: ## Check that the runtime dependencies are the ones ADR 0012 and ADR 0058 allow
+	test "$$($(call crates,segment-log-core))" = "segment-log-core"
+	test "$$($(call crates,segment-log-server))" = "libc segment-log-core segment-log-server"
 
 test: ## Run the workspace tests
 	cargo test --workspace
