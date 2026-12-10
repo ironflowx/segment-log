@@ -25,6 +25,7 @@ EDITS = [
     ("README.md", "**Status: {}**"),
     ("README.md", "/segment-log/clients/go@v{}"),
     ("segment-log-core/README.md", "/segment-log/blob/v{}/"),
+    ("segment-log-server/README.md", "/segment-log/blob/v{}/"),
 ]
 
 

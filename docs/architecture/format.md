@@ -24,8 +24,6 @@ Open ignores any other file.
 
 ## Limits
 
-These are format version 3's limits.
-
 | Limit | Value | Why |
 | --- | --- | --- |
 | Frame body (`body_len`) | at most 16 MiB (`16 * 1024 * 1024`) | Bounds the memory that one frame needs. |
@@ -42,7 +40,7 @@ The streams of one segment must also fit its footer's frame body. Open scans the
 | Offset | Size | Field |
 | --- | --- | --- |
 | 0 | 4 | `magic` — the bytes `S G L G` (`0x53 0x47 0x4C 0x47`) |
-| 4 | 2 | `format_version` — `3`. Version 2 had no append time and unbound key index pages. Version 1 (M4–M5) did not align key index pages. Version 0 (M1–M3) had no closing frames. |
+| 4 | 2 | `format_version`. The status at the top of this file names the version that builds write and the versions that they read. Version 2 had no append time and unbound key index pages. Version 1 (M4–M5) did not align key index pages. Version 0 (M1–M3) had no closing frames. |
 | 6 | 2 | `header_len` — `64` |
 | 8 | 16 | `log_id` — 128 random bits, chosen when the log is created. The same in every segment of a log. |
 | 24 | 8 | `base_offset` — the log offset of the first record in this segment. Equal to the file name. |
