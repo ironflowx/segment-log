@@ -193,6 +193,7 @@ fn success_answers_match_the_layout() {
     expected.extend([0, 0, 1, 0, 0, 0, 1, 0, 0, 0]);
     expected.extend([5, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0]);
     assert_eq!(bytes, expected);
+    assert_eq!(bytes.len(), append_answer_len(1));
 
     let hello = encode_answer(
         HELLO,

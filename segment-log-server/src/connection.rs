@@ -6,18 +6,80 @@ use crate::protocol::{self, Admit, Answer, HEADER_LEN, Request, Status};
 use crate::server::{EXIT_POISONED, EXIT_STOPPED, Slot};
 use segment_log_core::{CommitError, Committed, Pending};
 use std::io::{self, BufReader, Read, Write};
-use std::sync::Arc;
-use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
+use std::sync::mpsc::{Receiver, SendError, SyncSender, sync_channel};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread;
 
 /// Requests read but not yet answered on one connection. The reader stops reading when the
-/// writer falls this far behind, so a client that never reads its answers stalls itself, and the
-/// server's memory for it stays bounded. protocol.md (step 3) states the value; change both together.
+/// writer falls this far behind, or when the queued answers pass one `frame_cap` (`Queued`), so a
+/// client that never reads its answers stalls itself, and the server's memory for it stays
+/// bounded. protocol.md (step 3) states both bounds; change them together.
 const PIPELINE_DEPTH: usize = 64;
 
 enum Job {
     Ready(Vec<u8>),
-    Append(Pending),
+    /// The append, and the size of its answer if it commits.
+    Append(Pending, usize),
+}
+
+impl Job {
+    fn answer_len(&self) -> usize {
+        match self {
+            Job::Ready(answer) => answer.len(),
+            Job::Append(_, len) => *len,
+        }
+    }
+}
+
+/// The answer bytes of one connection that its two threads have queued but not written, or `None`
+/// once the answer thread has gone.
+struct Queued {
+    bytes: Mutex<Option<usize>>,
+    changed: Condvar,
+}
+
+impl Queued {
+    fn lock(&self) -> MutexGuard<'_, Option<usize>> {
+        // A panic while holding this lock leaves only plain data behind, so keep going.
+        self.bytes.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn update(&self, change: impl FnOnce(usize) -> Option<usize>) {
+        let mut bytes = self.lock();
+        *bytes = bytes.and_then(change);
+        self.changed.notify_one();
+    }
+}
+
+/// The reader's end of the queue.
+struct Jobs {
+    queue: SyncSender<Job>,
+    queued: Arc<Queued>,
+}
+
+impl Jobs {
+    fn send(&self, job: Job) -> Result<(), SendError<Job>> {
+        let len = job.answer_len();
+        self.queued.update(|bytes| Some(bytes + len));
+        self.queue.send(job)
+    }
+
+    /// Waits while the queued answers pass `frame_cap`. An answer is at most about one
+    /// `frame_cap`, so a connection queues less than about two.
+    fn wait_for_room(&self, frame_cap: usize) {
+        let full = |bytes: &mut Option<usize>| bytes.is_some_and(|bytes| bytes > frame_cap);
+        drop(self.queued.changed.wait_while(self.queued.lock(), full));
+    }
+}
+
+/// The answer thread's hold on the count. Dropping it releases the reader, which would otherwise
+/// wait forever for a thread that has gone.
+struct Answering(Arc<Queued>);
+
+impl Drop for Answering {
+    fn drop(&mut self) {
+        self.0.update(|_| None);
+    }
 }
 
 /// Starts both threads. `slot` is released when both have finished with the connection.
@@ -28,10 +90,19 @@ pub fn serve<S>(stream: S, writer: S, log: Arc<Log>, frame_cap: usize, slot: Slo
 where
     S: Read + Write + Send + 'static,
 {
-    let (jobs, queue) = sync_channel(PIPELINE_DEPTH);
+    let (sender, queue) = sync_channel(PIPELINE_DEPTH);
+    let queued = Arc::new(Queued {
+        bytes: Mutex::new(Some(0)),
+        changed: Condvar::new(),
+    });
+    let answering = Answering(Arc::clone(&queued));
+    let jobs = Jobs {
+        queue: sender,
+        queued,
+    };
     let slot = Arc::new(slot);
     let answer_slot = Arc::clone(&slot);
-    thread::Builder::new().spawn(move || write_answers(writer, queue, &answer_slot))?;
+    thread::Builder::new().spawn(move || write_answers(writer, queue, answering, &answer_slot))?;
     // Buffered, so that requests a client wrote together cost one read, not two each.
     let stream = BufReader::new(stream);
     thread::Builder::new().spawn(move || read_requests(stream, &log, frame_cap, &jobs, &slot))?;
@@ -47,29 +118,36 @@ fn poisoned(status: &Status) -> bool {
 }
 
 /// Stops adding ready answers to one write past this size. Queued answers already bound the
-/// connection's memory (`PIPELINE_DEPTH`); this keeps a batch from doubling it.
+/// connection's memory (`Queued`); this keeps a batch from doubling it.
 const BATCH_BYTES: usize = 64 * 1024;
 
 /// Sends every answer that is ready together in one write, in request order: each write costs a
 /// packet through the guest's vsock, and the VMM's one muxer thread bounds the packets.
-fn write_answers(mut stream: impl Write, queue: Receiver<Job>, slot: &Slot) {
+fn write_answers(mut stream: impl Write, queue: Receiver<Job>, answering: Answering, slot: &Slot) {
     let mut head = None;
     let mut bytes = Vec::new();
     loop {
         let Some(job) = head.take().or_else(|| queue.recv().ok()) else {
             return;
         };
+        let mut batch = job.answer_len();
         bytes.extend(match job {
             Job::Ready(answer) => answer,
-            Job::Append(pending) => append_answer(pending.wait(), slot),
+            Job::Append(pending, _) => append_answer(pending.wait(), slot),
         });
         while bytes.len() < BATCH_BYTES {
             match queue.try_recv() {
-                Ok(Job::Ready(answer)) => bytes.extend(answer),
-                Ok(Job::Append(pending)) => match pending.try_wait() {
-                    Ok(result) => bytes.extend(append_answer(result, slot)),
+                Ok(Job::Ready(answer)) => {
+                    batch += answer.len();
+                    bytes.extend(answer);
+                }
+                Ok(Job::Append(pending, len)) => match pending.try_wait() {
+                    Ok(result) => {
+                        batch += len;
+                        bytes.extend(append_answer(result, slot));
+                    }
                     Err(pending) => {
-                        head = Some(Job::Append(pending));
+                        head = Some(Job::Append(pending, len));
                         break;
                     }
                 },
@@ -80,6 +158,7 @@ fn write_answers(mut stream: impl Write, queue: Receiver<Job>, slot: &Slot) {
             return;
         }
         bytes.clear();
+        answering.0.update(|queued| Some(queued - batch));
     }
 }
 
@@ -102,13 +181,7 @@ fn failed(kind: u8, status: Status) -> Vec<u8> {
 
 /// Returns when the client leaves, after a malformed request, or when the writer has gone.
 /// Dropping `jobs` then lets the writer finish the answers already queued.
-fn read_requests(
-    mut stream: impl Read,
-    log: &Log,
-    frame_cap: usize,
-    jobs: &SyncSender<Job>,
-    slot: &Slot,
-) {
+fn read_requests(mut stream: impl Read, log: &Log, frame_cap: usize, jobs: &Jobs, slot: &Slot) {
     let malformed = || {
         let _ = jobs.send(Job::Ready(failed(
             protocol::MALFORMED_KIND,
@@ -117,6 +190,7 @@ fn read_requests(
     };
     let mut greeted = false;
     loop {
+        jobs.wait_for_room(frame_cap);
         let mut header = [0; HEADER_LEN];
         if stream.read_exact(&mut header).is_err() {
             return;
@@ -168,16 +242,19 @@ fn read_requests(
             }
             _ if !greeted => return malformed(),
             Request::Hello { .. } => return malformed(),
-            Request::Append(submit) => match log.append(submit) {
-                Ok(pending) => Job::Append(pending),
-                Err(error) => {
-                    let status = Status::from(error);
-                    if poisoned(&status) {
-                        slot.server.stop(EXIT_POISONED);
+            Request::Append(submit) => {
+                let len = protocol::append_answer_len(submit.records.len());
+                match log.append(submit) {
+                    Ok(pending) => Job::Append(pending, len),
+                    Err(error) => {
+                        let status = Status::from(error);
+                        if poisoned(&status) {
+                            slot.server.stop(EXIT_POISONED);
+                        }
+                        Job::Ready(failed(protocol::APPEND, status))
                     }
-                    Job::Ready(failed(protocol::APPEND, status))
                 }
-            },
+            }
             Request::Read { from, max } => {
                 let bytes = match log.read(from, protocol::read_limit(max, frame_cap)) {
                     Ok(records) => {
@@ -222,29 +299,45 @@ mod tests {
     use super::*;
     use crate::server::Server;
     use segment_log_core::{ExpectedRevision, NewRecord, Options, SegmentLog, Submit};
-    use std::io::Cursor;
-    use std::sync::Mutex;
+    use std::collections::VecDeque;
     use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::time::Duration;
+    use std::sync::mpsc::{Sender, channel};
+    use std::time::{Duration, Instant};
 
-    /// Both halves of a connection: reads come from a fixed burst, then end; every read and
-    /// write call is recorded.
+    /// Both halves of a connection: each read takes from one packet of a fixed list, then
+    /// the input ends; every read and write call is recorded.
     #[derive(Clone)]
     struct Stream {
-        input: Arc<Mutex<Cursor<Vec<u8>>>>,
+        input: Arc<Mutex<VecDeque<Vec<u8>>>>,
         reads: Arc<AtomicUsize>,
         writes: Arc<Mutex<Vec<Vec<u8>>>>,
+        /// Each write waits here: it fails with the error sent, or succeeds once the sender is
+        /// gone.
+        held: Arc<Mutex<Receiver<io::Error>>>,
     }
 
     impl Read for Stream {
         fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
             self.reads.fetch_add(1, Ordering::SeqCst);
-            self.input.lock().unwrap().read(buf)
+            let mut input = self.input.lock().unwrap();
+            let Some(packet) = input.front_mut() else {
+                return Ok(0);
+            };
+            let len = packet.len().min(buf.len());
+            buf[..len].copy_from_slice(&packet[..len]);
+            packet.drain(..len);
+            if packet.is_empty() {
+                input.pop_front();
+            }
+            Ok(len)
         }
     }
 
     impl Write for Stream {
         fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            if let Ok(error) = self.held.lock().unwrap().recv() {
+                return Err(error);
+            }
             self.writes.lock().unwrap().push(buf.to_vec());
             Ok(buf.len())
         }
@@ -264,9 +357,20 @@ mod tests {
         })
     }
 
-    /// Sends Hello and `appends` appends in one burst to a fresh log, and returns the stream once
-    /// both of the connection's threads have finished.
-    fn burst(appends: usize) -> Stream {
+    /// A connection to its own log, served from `input`.
+    struct Served {
+        stream: Stream,
+        server: Arc<Server>,
+        dir: std::path::PathBuf,
+    }
+
+    /// Opens a log, appends `records` to it, and serves one connection whose client sent
+    /// `input`. The server's writes wait for the sender that comes back.
+    fn serve_log(
+        options: Options,
+        records: Vec<NewRecord>,
+        input: VecDeque<Vec<u8>>,
+    ) -> (Served, Sender<io::Error>) {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let dir = std::env::temp_dir().join(format!(
             "segment-log-connection-{}-{}",
@@ -275,25 +379,57 @@ mod tests {
         ));
         // A directory left by a killed run of a reused process id.
         let _ = std::fs::remove_dir_all(&dir);
-        let options = Options::default();
         let frame_cap = protocol::frame_cap(options.group_byte_cap);
-        let log = Arc::new(Log::Writer(SegmentLog::open(&dir, options).unwrap()));
-        let mut input = protocol::encode_request(&Request::Hello {
-            min: protocol::MIN_VERSION,
-            max: protocol::MAX_VERSION,
-        });
-        (0..appends).for_each(|place| input.extend(protocol::encode_request(&append(place))));
+        let log = SegmentLog::open(&dir, options).unwrap();
+        for record in records {
+            let records = vec![record];
+            log.append(Submit { records }).unwrap().wait().unwrap();
+        }
+        let (hold, held) = channel();
         let stream = Stream {
-            input: Arc::new(Mutex::new(Cursor::new(input))),
+            input: Arc::new(Mutex::new(input)),
             reads: Arc::default(),
             writes: Arc::default(),
+            held: Arc::new(Mutex::new(held)),
         };
         let server = Server::new(1);
         let slot = server.admit(Box::new(|| {})).unwrap();
+        let log = Arc::new(Log::Writer(log));
         serve(stream.clone(), stream.clone(), log, frame_cap, slot).unwrap();
-        server.wait_until_idle(Duration::from_secs(10));
-        std::fs::remove_dir_all(dir).unwrap();
-        stream
+        let served = Served {
+            stream,
+            server,
+            dir,
+        };
+        (served, hold)
+    }
+
+    impl Served {
+        /// The stream, once both of the connection's threads have finished.
+        fn finish(self) -> Stream {
+            let started = Instant::now();
+            self.server.wait_until_idle(Duration::from_secs(10));
+            assert!(started.elapsed() < Duration::from_secs(10), "not finished");
+            std::fs::remove_dir_all(self.dir).unwrap();
+            self.stream
+        }
+    }
+
+    fn hello() -> Vec<u8> {
+        protocol::encode_request(&Request::Hello {
+            min: protocol::MIN_VERSION,
+            max: protocol::MAX_VERSION,
+        })
+    }
+
+    /// Sends Hello and `appends` appends in one burst to a fresh log, and returns the stream once
+    /// both of the connection's threads have finished.
+    fn burst(appends: usize) -> Stream {
+        let mut input = hello();
+        (0..appends).for_each(|place| input.extend(protocol::encode_request(&append(place))));
+        let (served, hold) = serve_log(Options::default(), vec![], [input].into());
+        drop(hold);
+        served.finish()
     }
 
     /// Splits the written bytes into answers: (kind, body).
@@ -343,5 +479,68 @@ mod tests {
         let reads = stream.reads.load(Ordering::SeqCst);
         // Without a buffer it is two for each request, 402 or more.
         assert!(reads <= 100, "{reads} reads for 201 requests");
+    }
+
+    /// Requests that the stalled client sends after Hello, each in its own packet.
+    const READS: usize = 20;
+
+    /// A client that sent Hello and `READS` requests to read the whole log, and reads no answer.
+    /// Each answer is most of `frame_cap`, so two of them pass it. Returns once the server has
+    /// had time to take every request that it will.
+    fn stalled() -> (Served, Sender<io::Error>) {
+        let options = Options {
+            group_byte_cap: 64 * 1024,
+            ..Options::default()
+        };
+        let record = |place: u8| NewRecord {
+            stream: vec![place],
+            expected: ExpectedRevision::Empty,
+            key: None,
+            payload: vec![0x5a; 30 * 1024],
+        };
+        let read = || protocol::encode_request(&Request::Read { from: 0, max: 4 });
+        let input = [hello()]
+            .into_iter()
+            .chain((0..READS).map(|_| read()))
+            .collect();
+        let (served, hold) = serve_log(options, (0..4).map(record).collect(), input);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while served.stream.reads.load(Ordering::SeqCst) < 3 {
+            assert!(Instant::now() < deadline, "the server took no requests");
+            thread::yield_now();
+        }
+        thread::sleep(Duration::from_millis(200));
+        (served, hold)
+    }
+
+    /// Given a client that pipelines 20 reads, each answered with most of `frame_cap`
+    /// When it reads no answer
+    /// Then the server takes Hello and two reads, whose answers pass `frame_cap`, and no more
+    /// When it reads its answers
+    /// Then every answer arrives, in full
+    /// Cases: TRANSPORT-QUEUED-BYTES
+    #[test]
+    fn a_client_that_reads_no_answers_stops_at_one_frame_cap_of_them() {
+        let (served, hold) = stalled();
+        assert_eq!(served.stream.reads.load(Ordering::SeqCst), 3);
+        drop(hold);
+        let stream = served.finish();
+        let answers = answers(&stream.writes.lock().unwrap().concat());
+        assert_eq!(answers.len(), 1 + READS);
+        for (kind, body) in &answers[1..] {
+            assert_eq!(*kind, protocol::READ | 0x80);
+            assert!(body.len() > 4 * 30 * 1024, "{} bytes", body.len());
+        }
+    }
+
+    /// Given a connection whose reader waits for the client to read its answers
+    /// When the client leaves, so the write fails
+    /// Then both of the connection's threads finish
+    /// Cases: TRANSPORT-QUEUED-BYTES
+    #[test]
+    fn a_failed_write_releases_a_reader_that_waits_for_queued_bytes() {
+        let (served, hold) = stalled();
+        hold.send(io::ErrorKind::BrokenPipe.into()).unwrap();
+        served.finish();
     }
 }
