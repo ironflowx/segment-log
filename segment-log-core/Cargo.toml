@@ -21,11 +21,6 @@ required-features = ["simulation"]
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(fuzzing)', 'cfg(segment_log_rewrite_control)'] }
 
-# 0.4.0 removes the `rewrite-control` feature (issue 231), and CI compares each pull request with the
-# last release. The 0.4.0 prep deletes this table.
-[package.metadata.cargo-semver-checks.lints]
-feature_missing = "warn"
-
 # The owner probe gives the engine its own allocator arena.
 [dev-dependencies]
 libc = "0.2"

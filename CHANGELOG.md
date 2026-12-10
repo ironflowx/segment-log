@@ -2,7 +2,9 @@
 
 Each release lists its API breaks with a migration note, its format version bumps and the protocol versions it speaks ([ADR 0064](docs/decisions/0064-the-0-1-compatibility-promise.md)). The crates and the Go client (`clients/go/vX.Y.Z`) share one version.
 
-## Unreleased
+## 0.4.0 - 2026-12-10
+
+- **Speaks protocol versions:** 2.
 
 ### API breaks
 

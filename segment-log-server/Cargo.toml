@@ -8,11 +8,6 @@ license.workspace = true
 repository.workspace = true
 readme = "README.md"
 
-# 0.4.0 removes the `rewrite-control` feature (issue 231), and CI compares each pull request with the
-# last release. The 0.4.0 prep deletes this table.
-[package.metadata.cargo-semver-checks.lints]
-feature_missing = "warn"
-
 [dependencies]
 libc = "0.2"
-segment-log-core = { path = "../segment-log-core", version = "0.3.3" }
+segment-log-core = { path = "../segment-log-core", version = "0.4.0" }
