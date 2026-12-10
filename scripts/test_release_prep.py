@@ -1,4 +1,5 @@
 import importlib.util
+import re
 import unittest
 from pathlib import Path
 
@@ -32,6 +33,16 @@ class ReleasePrepTests(unittest.TestCase):
         self.files["CHANGELOG.md"] = "# Changelog\n"
         with self.assertRaisesRegex(ValueError, "Unreleased"):
             prep.prepare(self.files, "99.0.1", "2026-12-09")
+
+    def test_an_api_break_is_refused_in_a_patch_release(self):
+        self.files["CHANGELOG.md"] = "# Changelog\n\n## Unreleased\n\n### API breaks\n\n- A break.\n\n## 0.0.1\n"
+        major, minor = re.search(r'\nversion = "(\d+)\.(\d+)\.', self.files["Cargo.toml"]).groups()
+        with self.assertRaisesRegex(ValueError, "API breaks"):
+            prep.prepare(self.files, f"{major}.{minor}.999", "2026-12-09")
+
+    def test_an_api_break_is_released_in_a_minor_release(self):
+        self.files["CHANGELOG.md"] = "# Changelog\n\n## Unreleased\n\n### API breaks\n\n- A break.\n"
+        self.assertIn("### API breaks", prep.prepare(self.files, "99.0.0", "2026-12-09")["CHANGELOG.md"])
 
     def test_a_bad_version_is_refused(self):
         for version in ("v1.0.0", "1.0", ""):

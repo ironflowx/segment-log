@@ -194,9 +194,11 @@ pub(super) fn open(
             }),
     };
     let close = older && position > 0 && !matches!(found.newest.ending, Ending::Sealed(_));
-    // The V2 control: different bytes over one acknowledged sector in place of the identical
-    // rewrite. The byte sits past the frame's envelope, so the frame's CRC fails at the next open.
-    #[cfg(feature = "rewrite-control")]
+    // The V2 control, the known-bad build of VOL-POWER-CUT-RECOVERY: different bytes over one
+    // acknowledged sector in place of the identical rewrite. The byte sits past the frame's
+    // envelope, so the frame's CRC fails at the next open. A `--cfg` and not a feature, because
+    // `--all-features` must never build a log that damages its records (issue 231).
+    #[cfg(segment_log_rewrite_control)]
     let bytes = {
         let mut bytes = bytes;
         if let Some(byte) = bytes.get_mut(32) {

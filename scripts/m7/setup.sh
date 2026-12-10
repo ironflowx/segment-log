@@ -36,8 +36,9 @@ fetch "ubuntu-$ci.squashfs" ubuntu-24.04.squashfs
 echo "== build the server"
 (cd "$repo" && rustup target add "$arch-unknown-linux-musl" >/dev/null &&
 	cargo build -q --release -p segment-log-server --target "$arch-unknown-linux-musl" &&
-	cargo build -q --release -p segment-log-server --target "$arch-unknown-linux-musl" \
-		--features rewrite-control --target-dir "$CARGO_TARGET_DIR/rewrite-control")
+	RUSTFLAGS='--cfg segment_log_rewrite_control' \
+		cargo build -q --release -p segment-log-server --target "$arch-unknown-linux-musl" \
+		--target-dir "$CARGO_TARGET_DIR/rewrite-control")
 server=$CARGO_TARGET_DIR/$arch-unknown-linux-musl/release/segment-log-server
 control_server=$CARGO_TARGET_DIR/rewrite-control/$arch-unknown-linux-musl/release/segment-log-server
 

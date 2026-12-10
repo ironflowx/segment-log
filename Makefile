@@ -41,9 +41,10 @@ test-windows: ## Rerun the core's own tests across read windows
 	SEGMENT_LOG_TEST_READ_WINDOW=64 SEGMENT_LOG_TEST_ROLL_BYTES=256 cargo test -p segment-log-core --lib
 	SEGMENT_LOG_TEST_READ_WINDOW=256 cargo test -p segment-log-core --lib
 
-test-simulation: ## Lint and test the public simulation API and its seeded crash test (ADR 0072)
-	cargo clippy --workspace --all-targets --features segment-log-core/simulation -- -D warnings
-	cargo test --workspace --features segment-log-core/simulation
+# Every feature, so that one which breaks the log fails here (issue 231).
+test-simulation: ## Lint and test with every feature: the public simulation API and its seeded crash test (ADR 0072)
+	cargo clippy --workspace --all-targets --all-features -- -D warnings
+	cargo test --workspace --all-features
 
 doc: ## Build the API docs and open them
 	cargo doc --workspace --no-deps --open
