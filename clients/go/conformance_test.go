@@ -284,7 +284,7 @@ func TestConformance(t *testing.T) {
 		if err := json.Unmarshal(data, &c); err != nil {
 			t.Fatalf("%s: %v", file, err)
 		}
-		// A case that sends its own Hello runs once; every other case runs at each version.
+		// A case that replaces the opening Hello runs once; every other case runs at each version.
 		if c.NoHello {
 			t.Run(filepath.Base(file), func(t *testing.T) {
 				d := newLogDir(t)

@@ -1,0 +1,7 @@
+{
+  "case": "TRANSPORT-CONFORMANCE",
+  "name": "a second Hello is malformed and the connection closes",
+  "steps": [
+    {"hello": {"min": 1, "max": 9}, "expect": {"status": "Malformed"}, "closed": true}
+  ]
+}

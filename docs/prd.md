@@ -129,7 +129,7 @@ No published number matches this contract (an `fsync` before each acknowledgment
 
 ## M1 implementation readiness
 
-The M1 product decisions are settled in the accepted clarification ADRs linked from the requirements and open-item dispositions below. They cover revisions, retries, admission charges and limits, initial defaults, completion evidence, and boundaries around later features. Plan implementation against the [M1 API subset](architecture/api.md#milestone-availability) and the single-segment provisional format.
+The M1 product decisions are settled in the accepted clarification ADRs linked from the requirements and open-item dispositions below. They cover revisions, retries, admission charges and limits, initial defaults, completion evidence, and boundaries around later features. M1 was built against the [M1 API subset](architecture/api.md#milestone-availability) and a provisional single-segment format.
 
 The follow-up specification review is reflected in the [retry oracle cases](architecture/testing.md#retry-cases-required-from-m1), writer lookup-failure outcomes, answer timing and milestone labels. [ADR 0038](decisions/0038-m1-admission-and-recovery-boundaries.md) proposes boundary choices for admission order, option validation, supported layouts and directory creation. It is the working direction under the repository's ADR rules.
 
@@ -205,7 +205,7 @@ Unresolved items name the milestone that they block. Resolved items keep their n
 
 - [Architecture overview](architecture/overview.md): placement, components, invariants, commit protocol, recovery.
 - [Byte layout](architecture/format.md).
-- [API sketch](architecture/api.md).
+- [API](architecture/api.md).
 - [Testing and benchmarks](architecture/testing.md).
 - [Volume requirements](architecture/volume-requirements.md): what the storage under the log must guarantee, and how to test it.
 - [Prior art](architecture/prior-art.md): Kafka, the crate survey, and the evidence limits.

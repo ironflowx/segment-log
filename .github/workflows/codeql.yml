@@ -21,7 +21,7 @@ jobs:
   analyze:
     name: Analyze (${{ matrix.language }})
     # Same image pin as CI: ubuntu-latest warns until 2026-11-19 while that label moves to 26.04.
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       # Checkout reads the repository. Uploading SARIF writes code scanning alerts.
       contents: read
