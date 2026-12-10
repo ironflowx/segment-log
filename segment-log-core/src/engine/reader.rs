@@ -12,15 +12,14 @@ impl LogReader {
     }
 
     pub(crate) fn with_storage(dir: &Path, storage: Arc<dyn Storage>) -> Result<Self, OpenError> {
-        Self::at_version(dir, storage, codec::FORMAT_VERSION)
+        Self::with_limits(dir, storage, Limits::default())
     }
 
-    /// As a build that reads format versions from 3 up to `version`; tests raise it with the
-    /// writer's test-only version bump.
-    pub(crate) fn at_version(
+    /// As a build with other limits; tests raise its format version and lower the rest.
+    pub(crate) fn with_limits(
         dir: &Path,
         storage: Arc<dyn Storage>,
-        version: u16,
+        limits: Limits,
     ) -> Result<Self, OpenError> {
         let reader = ReadOnly::new(storage.as_ref());
         let bases = survey::segment_bases(&reader, dir)?;
@@ -31,7 +30,7 @@ impl LogReader {
         if survey::is_torn_header(&reader, dir, newest)? {
             return Err(OpenError::NotSealed);
         }
-        let found = survey::survey(&reader, dir, &bases, keys::KeyHash::new, version)?;
+        let found = survey::survey(&reader, dir, &bases, keys::KeyHash::new, limits)?;
         let Ending::Sealed(_) = found.newest.ending else {
             return Err(OpenError::NotSealed);
         };

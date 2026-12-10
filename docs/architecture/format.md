@@ -35,6 +35,8 @@ These are format version 3's limits.
 | Stream id | 1 to 1,024 bytes | |
 | Idempotency key | 1 to 256 bytes | |
 
+The streams of one segment must also fit its footer's frame body. A reader that scans a segment's groups, as open does for the newest one, refuses a segment past that limit, past the keyed record limit, or of 4 GiB or more ([open step 6](overview.md#open-and-recovery)).
+
 ## Segment header (64 bytes)
 
 | Offset | Size | Field |

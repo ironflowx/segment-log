@@ -101,6 +101,15 @@ pub(crate) struct Limits {
     /// for a later build until a real version 4 exists (ADR 0064, Enforcement).
     pub format_version: u16,
 }
+#[cfg(test)]
+impl Limits {
+    pub fn at_version(format_version: u16) -> Self {
+        Self {
+            format_version,
+            ..Self::default()
+        }
+    }
+}
 impl Default for Limits {
     fn default() -> Self {
         Self {
@@ -211,13 +220,7 @@ fn prepare(
         hash,
         published,
         state,
-    } = recovery::open(
-        storage.as_ref(),
-        dir,
-        hash,
-        limits.format_version,
-        !modes.stepped,
-    )?;
+    } = recovery::open(storage.as_ref(), dir, hash, limits, !modes.stepped)?;
     let view = Arc::new(View {
         storage,
         dir: dir.to_owned(),

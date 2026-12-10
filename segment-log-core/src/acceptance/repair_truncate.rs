@@ -2,6 +2,7 @@
 //! every storage call of `--apply`.
 use super::repair::{VERSION, lookalike};
 use super::support::{bounded, fixtures::*, raw};
+use crate::engine::Limits;
 use crate::repair::{Apply, Error, Outcome, PlanKind, apply_with, plan_with};
 use crate::storage::{
     Call, Op, Purpose, Storage, Value,
@@ -13,7 +14,7 @@ use std::{path::Path, sync::Arc};
 const MODES: [Crash; 3] = [Crash::Kill, Crash::PowerLoss, Crash::PowerLossTorn];
 
 fn plan(sim: &Sim) -> Outcome {
-    plan_with(sim, Path::new("/log"), VERSION).unwrap()
+    plan_with(sim, Path::new("/log"), Limits::at_version(VERSION)).unwrap()
 }
 
 fn apply(sim: &Sim, at: (u64, u64), drop_acknowledged: bool, backup: &str) -> Outcome {
@@ -31,7 +32,7 @@ fn try_apply(
         drop_acknowledged,
         backup,
     };
-    apply_with(sim, Path::new("/log"), VERSION, apply)
+    apply_with(sim, Path::new("/log"), Limits::at_version(VERSION), apply)
 }
 
 fn try_open(sim: &Sim) -> Result<SegmentLog, OpenError> {
@@ -311,7 +312,7 @@ fn truncate_fails_while_another_process_holds_the_lock() {
         let sim = Sim::new(662);
         let log = open(&sim);
         let before = sim.image();
-        let planned = plan_with(&sim, Path::new("/log"), VERSION);
+        let planned = plan_with(&sim, Path::new("/log"), Limits::at_version(VERSION));
         assert!(matches!(planned, Err(Error::Locked)), "{planned:?}");
         assert!(matches!(
             try_apply(&sim, (0, 64), true, "repair-1"),
@@ -396,7 +397,7 @@ fn a_crash_at_each_step_of_apply_fails_closed_or_finds_the_repaired_log() {
 /// A build that writes `version` and reads 3 up to it (ADR 0064, Enforcement).
 fn open_at(sim: &Sim, version: u16) -> SegmentLog {
     let hooks = crate::engine::Hooks {
-        limits: crate::engine::Limits {
+        limits: Limits {
             format_version: version,
             ..Default::default()
         },
@@ -442,9 +443,12 @@ fn a_later_build_repairs_a_segment_in_its_own_version() {
             .map(|(_, s)| u16::from_le_bytes([s[4], s[5]]))
             .collect();
         assert_eq!(versions, [VERSION, VERSION, NEXT]);
-        let report = crate::repair::verify_with(&sim, Path::new("/log"), NEXT).unwrap();
+        let report =
+            crate::repair::verify_with(&sim, Path::new("/log"), Limits::at_version(NEXT)).unwrap();
         assert!(report.findings.is_empty(), "{:?}", report.findings);
-        let report = crate::repair::verify_with(&sim, Path::new("/log"), VERSION).unwrap();
+        let report =
+            crate::repair::verify_with(&sim, Path::new("/log"), Limits::at_version(VERSION))
+                .unwrap();
         let newest = segments[2].0;
         let found: Vec<_> = report
             .findings
@@ -469,7 +473,9 @@ fn a_later_build_repairs_a_segment_in_its_own_version() {
                     drop_acknowledged: lossy,
                     backup: "repair-1",
                 };
-                let outcome = apply_with(&sim, Path::new("/log"), version, apply).unwrap();
+                let outcome =
+                    apply_with(&sim, Path::new("/log"), Limits::at_version(version), apply)
+                        .unwrap();
                 assert!(outcome.plan.unwrap().applied, "lossy {lossy} at {version}");
                 raw::segments(&sim)
             };
@@ -508,7 +514,9 @@ fn a_repair_with_a_pending_closing_run_lets_open_rebuild_it() {
             try_open(&sim),
             Err(OpenError::Corrupt { segment: 1, position }) if position == torn_at as u64
         ));
-        let report = crate::repair::verify_with(&sim, Path::new("/log"), VERSION).unwrap();
+        let report =
+            crate::repair::verify_with(&sim, Path::new("/log"), Limits::at_version(VERSION))
+                .unwrap();
         let found: Vec<_> = report
             .findings
             .iter()

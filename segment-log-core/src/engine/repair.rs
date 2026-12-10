@@ -1,7 +1,7 @@
 //! The operator repair tool's core (ADR 0065). Hidden from the docs: the command line in api.md
 //! carries the promise, not this module.
 use super::*;
-use survey::{Ending, Kept, ReadOnly};
+use survey::{Ending, Kept, ReadOnly, ScanError};
 
 /// A finding's class, as ADR 0065's table names it. `TornTail` is a state that open recovers on
 /// its own, so it is not damage.
@@ -93,7 +93,7 @@ pub fn verify(dir: impl AsRef<Path>) -> Result<Report, Error> {
     verify_with(
         &storage::real::Real::default(),
         dir.as_ref(),
-        codec::FORMAT_VERSION,
+        Limits::default(),
     )
 }
 
@@ -113,10 +113,10 @@ fn lock(storage: &dyn Storage, dir: &Path) -> Result<Box<dyn Lock>, Error> {
 pub(crate) fn verify_with(
     storage: &dyn Storage,
     dir: &Path,
-    version: u16,
+    limits: Limits,
 ) -> Result<Report, Error> {
     let _lock = lock(storage, dir)?;
-    Ok(inspect(storage, dir, version)?.0)
+    Ok(inspect(storage, dir, limits)?.0)
 }
 
 /// What a class A or F cut needs from the newest segment's scan.
@@ -141,7 +141,7 @@ struct Cut {
 fn inspect(
     storage: &dyn Storage,
     dir: &Path,
-    version: u16,
+    limits: Limits,
 ) -> Result<(Report, Option<Cut>), Error> {
     let reader = ReadOnly::new(storage);
     let mut cut = None;
@@ -156,7 +156,7 @@ fn inspect(
     }
     let mut headers = vec![];
     for &base in &bases {
-        match survey::header(&reader, dir, base, version) {
+        match survey::header(&reader, dir, base, limits.format_version) {
             Ok(header) => headers.push(header),
             Err(OpenError::UnsupportedVersion(v)) => {
                 let message = format!("format version {v} is not one this build reads");
@@ -182,6 +182,7 @@ fn inspect(
     }
     let hash = KeyHash::new(log_id.clone());
     let mut kept = Kept {
+        limits,
         published: Published::default(),
         epoch: 0,
         last_group: None,
@@ -207,17 +208,27 @@ fn inspect(
         let scanned = survey::scan(&reader, &log_id, &hash, base, at, length, &mut kept);
         let scan = match scanned {
             Ok(scan) => scan,
-            Err(OpenError::Corrupt { position, .. }) => {
-                let message = "the closing run passes its checks but differs from the run its \
-                               groups give (ADR 0054)";
-                report.note(Class::C, base, position, message);
+            Err(error) => {
+                let (class, position, message) = match error {
+                    ScanError::Io(e) => return Err(e.into()),
+                    ScanError::Limit(position) => (
+                        Class::B,
+                        position,
+                        "the segment passes a limit that every writer keeps (format.md)",
+                    ),
+                    ScanError::Run(position) => (
+                        Class::C,
+                        position,
+                        "the closing run passes its checks but differs from the run its groups \
+                         give (ADR 0054)",
+                    ),
+                };
+                report.note(class, base, position, message);
                 if let Some(next) = successor {
                     kept.published.watermark = next;
                 }
                 continue;
             }
-            Err(OpenError::Io(e)) => return Err(e.into()),
-            Err(other) => return Err(io::Error::other(format!("{other:?}")).into()),
         };
         let end = scan.end;
         let behind = closing::sealed_behind(&reader, &path, &log_id, length, end)?;
@@ -508,7 +519,7 @@ pub fn plan(dir: impl AsRef<Path>) -> Result<Outcome, Error> {
     plan_with(
         &storage::real::Real::default(),
         dir.as_ref(),
-        codec::FORMAT_VERSION,
+        Limits::default(),
     )
 }
 
@@ -517,14 +528,18 @@ pub fn apply(dir: impl AsRef<Path>, apply: Apply<'_>) -> Result<Outcome, Error> 
     apply_with(
         &storage::real::Real::default(),
         dir.as_ref(),
-        codec::FORMAT_VERSION,
+        Limits::default(),
         apply,
     )
 }
 
-pub(crate) fn plan_with(storage: &dyn Storage, dir: &Path, version: u16) -> Result<Outcome, Error> {
+pub(crate) fn plan_with(
+    storage: &dyn Storage,
+    dir: &Path,
+    limits: Limits,
+) -> Result<Outcome, Error> {
     let _lock = lock(storage, dir)?;
-    Ok(planned(storage, dir, version)?.0)
+    Ok(planned(storage, dir, limits)?.0)
 }
 
 /// The cut, the seal run that a lossy plan writes at it, empty for a torn tail, and the bytes it
@@ -535,9 +550,9 @@ type Work = (Cut, Vec<u8>, Vec<u8>);
 fn planned(
     storage: &dyn Storage,
     dir: &Path,
-    version: u16,
+    limits: Limits,
 ) -> Result<(Outcome, Option<Work>), Error> {
-    let (report, cut) = inspect(storage, dir, version)?;
+    let (report, cut) = inspect(storage, dir, limits)?;
     let refuse = |report, refusal: String| {
         let outcome = Outcome {
             report,
@@ -698,11 +713,11 @@ fn refused(report: Report, plan: Plan, refusal: String) -> Outcome {
 pub(crate) fn apply_with(
     storage: &dyn Storage,
     dir: &Path,
-    version: u16,
+    limits: Limits,
     apply: Apply<'_>,
 ) -> Result<Outcome, Error> {
     let _lock = lock(storage, dir)?;
-    let (mut outcome, cut) = planned(storage, dir, version)?;
+    let (mut outcome, cut) = planned(storage, dir, limits)?;
     let (Some(plan), Some((cut, run, moved))) = (&mut outcome.plan, cut) else {
         return Ok(outcome);
     };

@@ -1,4 +1,4 @@
-"""Writes seed inputs for the fuzz targets from the format fixture.
+"""Writes seed inputs for the fuzz targets from the format fixtures.
 
 Each seed starts with the mode byte that the target reads. Mode 0 keeps the bytes as they are.
 """
@@ -7,7 +7,7 @@ import pathlib
 import struct
 
 FUZZ = pathlib.Path(__file__).parent
-FIXTURE = FUZZ.parent / "segment-log-core/tests/fixtures/format-v3"
+FIXTURES = FUZZ.parent / "segment-log-core/tests/fixtures"
 HEADER_LEN = 64
 
 
@@ -67,7 +67,7 @@ def main():
         "log": set(log_scripts()),
         "protocol": set(protocol_messages()),
     }
-    for path in sorted(FIXTURE.glob("*/*.seg")):
+    for path in sorted(FIXTURES.glob("format-v*/*/*.seg")):
         segment = path.read_bytes()
         seeds["recovery"].add(b"\0" + segment[HEADER_LEN:])
         seeds["decoder"].add(b"\0" + segment[:HEADER_LEN])

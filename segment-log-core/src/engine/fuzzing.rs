@@ -107,8 +107,8 @@ pub fn recover_active_segment(data: &[u8]) {
     ] {
         call(&sim, path, Purpose::Open, op).unwrap();
     }
-    let version = codec::FORMAT_VERSION;
-    let first = match recovery::open(&sim, dir, keys::KeyHash::new, version, true) {
+    let limits = Limits::default();
+    let first = match recovery::open(&sim, dir, keys::KeyHash::new, limits, true) {
         Ok(recovered) => summary(recovered),
         // A frame epoch at the top of the range leaves no epoch for the next writer.
         Err(OpenError::Corrupt { .. } | OpenError::Exhausted) => return,
@@ -120,7 +120,7 @@ pub fn recover_active_segment(data: &[u8]) {
         "open kept bytes that were not in the segment"
     );
     let second = summary(
-        recovery::open(&sim, dir, keys::KeyHash::new, version, true).expect("a second open fails"),
+        recovery::open(&sim, dir, keys::KeyHash::new, limits, true).expect("a second open fails"),
     );
     assert_eq!(first, second, "a second open finds other records");
     assert_eq!(
@@ -364,7 +364,8 @@ fn check_reader(sim: &Sim, acked: &Acked) {
 /// a small roll size so that it rolls often. After every reopen, each acknowledged record reads
 /// back and each keyed one deduplicates to its original position, through the sealed segments'
 /// key frames. Then, if the script asks, one byte of one segment changes, with or without a valid
-/// CRC, and open and every read either answer or fail with an error, never a panic.
+/// CRC. The repair tool's verify and plan then report on it, and open and every read either answer
+/// or fail with an error, never a panic.
 ///
 /// Cases: FUZZ-LOG
 pub fn build_and_recover_log(data: &[u8]) {
@@ -413,6 +414,10 @@ pub fn build_and_recover_log(data: &[u8]) {
     }
     if flags & 1 == 1 {
         corrupt(&mut script, &sim, flags & 2 == 2);
+        // First, because open truncates a torn tail.
+        let dir = Path::new("/log");
+        repair::verify_with(&sim, dir, Limits::default()).expect("verify reads any bytes");
+        repair::plan_with(&sim, dir, Limits::default()).expect("a plan reads any bytes");
         reopen_damaged(&sim, roll_bytes, sealed, &acked);
     }
 }
