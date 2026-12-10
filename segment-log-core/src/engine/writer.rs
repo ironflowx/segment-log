@@ -143,7 +143,7 @@ fn build(
     }
 }
 
-fn footer_entry(stream: &[u8]) -> usize {
+pub(super) fn footer_entry(stream: &[u8]) -> usize {
     codec::FOOTER_ENTRY_LEN + stream.len()
 }
 

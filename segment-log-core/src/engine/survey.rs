@@ -126,8 +126,34 @@ pub(super) struct Run {
     pub frames: Vec<Vec<u8>>,
 }
 
+/// Why a scan refuses a segment whose frames each pass their checks.
+pub(super) enum ScanError {
+    Io(io::Error),
+    /// The closing run that starts here differs from the run its groups give (ADR 0054).
+    Run(u64),
+    /// The segment passes a limit here that every writer keeps (format.md, Limits). No closing run
+    /// could be built for its groups, so no caller may keep them.
+    Limit(u64),
+}
+
+impl From<io::Error> for ScanError {
+    fn from(error: io::Error) -> Self {
+        Self::Io(error)
+    }
+}
+
+impl ScanError {
+    fn in_segment(self, segment: u64) -> OpenError {
+        match self {
+            Self::Io(error) => error.into(),
+            Self::Run(position) | Self::Limit(position) => OpenError::Corrupt { segment, position },
+        }
+    }
+}
+
 /// What the scan has kept so far, across the segments it has read.
 pub(super) struct Kept {
+    pub limits: Limits,
     pub published: Published,
     /// The epoch that the next frame must not be lower than.
     pub epoch: u64,
@@ -168,11 +194,11 @@ pub(super) fn survey(
     dir: &Path,
     bases: &[u64],
     hash: impl FnOnce(codec::LogId) -> KeyHash,
-    version: u16,
+    limits: Limits,
 ) -> Result<Survey, OpenError> {
     let headers = bases
         .iter()
-        .map(|&base| header(storage, dir, base, version))
+        .map(|&base| header(storage, dir, base, limits.format_version))
         .collect::<Result<Vec<_>, _>>()?;
     let log_id = codec::LogId::new(headers[0].log_id);
     for (&base, header) in bases.iter().zip(&headers) {
@@ -193,6 +219,7 @@ pub(super) fn survey(
     let hash = hash(log_id.clone());
 
     let mut kept = Kept {
+        limits,
         published: Published::default(),
         epoch: 0,
         last_group: None,
@@ -238,7 +265,8 @@ pub(super) fn survey(
     let path = segment_path(dir, base);
     let length = storage.length(&path, Purpose::Recovery)?;
     let at = (path.as_path(), may_hold_close_frames(&header));
-    let newest = scan(storage, &log_id, &hash, base, at, length, &mut kept)?;
+    let newest = scan(storage, &log_id, &hash, base, at, length, &mut kept)
+        .map_err(|error| error.in_segment(base))?;
     if matches!(newest.ending, Ending::Stopped)
         && (closing::sealed_behind(storage, &path, &log_id, length, newest.end)?
             || !proofs(
@@ -396,7 +424,8 @@ fn rebuild(
     let path = segment_path(dir, base);
     let length = storage.length(&path, Purpose::Recovery)?;
     kept.published.newest.epoch_floor = kept.epoch;
-    let scan = scan(storage, log, hash, base, (&path, closes), length, kept)?;
+    let scan = scan(storage, log, hash, base, (&path, closes), length, kept)
+        .map_err(|error| error.in_segment(base))?;
     match scan.ending {
         Ending::Groups => (),
         Ending::Stopped if !closing::sealed_behind(storage, &path, log, length, scan.end)? => (),
@@ -577,7 +606,11 @@ pub(super) fn scan(
     (path, closes): (&Path, bool),
     length: u64,
     kept: &mut Kept,
-) -> Result<Scan, OpenError> {
+) -> Result<Scan, ScanError> {
+    // The roll size leaves room for the last group and the closing run below this position.
+    if length > u64::from(u32::MAX) {
+        return Err(ScanError::Limit(u64::from(u32::MAX) + 1));
+    }
     let mut position = codec::HEADER_LEN as u64;
     let mut state = RunState::Groups;
     let mut epoch = kept.epoch;
@@ -586,6 +619,7 @@ pub(super) fn scan(
     let mut close = None;
     let mut tails = BTreeMap::new();
     let mut keys = KeyMap::new();
+    let mut footer_body = codec::FOOTER_HEADER_LEN;
     let end = |at, ending, last, close, tails, keys| Scan {
         end: at,
         ending,
@@ -650,9 +684,13 @@ pub(super) fn scan(
                     match tails.get_mut(entry.stream) {
                         Some(known) => *known = tail,
                         None => {
+                            footer_body += writer::footer_entry(entry.stream);
                             tails.insert(entry.stream.to_vec(), tail);
                         }
                     }
+                }
+                if footer_body > kept.limits.footer_body || keys.len() > kept.limits.keyed_records {
+                    return Err(ScanError::Limit(position));
                 }
                 close = None;
                 kept.published
@@ -673,7 +711,7 @@ pub(super) fn scan(
                 let next = kept.published.watermark;
                 let mut entries = hash.entries(&keys);
                 let built = closing::roll_run(log, base, epoch, next, start, &tails, &mut entries);
-                matches_groups(&run, &built, base, start)?;
+                matches_groups(&run, &built, start)?;
                 let summary = SealedSummary {
                     base,
                     next: kept.published.watermark,
@@ -689,7 +727,7 @@ pub(super) fn scan(
                 run.push(bytes);
                 let next = kept.published.watermark;
                 let built = closing::seal_run(log, epoch, next, start, &tails);
-                matches_groups(&run, &built, base, start)?;
+                matches_groups(&run, &built, start)?;
                 let sealed = Ending::Sealed(Run { start, frames: run });
                 return Ok(end(length, sealed, last, close, tails, keys));
             }
@@ -700,18 +738,10 @@ pub(super) fn scan(
 
 /// A closing run passes every CRC only if a writer or the device made it, so one that differs from
 /// the run its groups produce is a bug or damage the CRC missed, never a torn write (ADR 0054).
-fn matches_groups(
-    run: &[Vec<u8>],
-    built: &[Vec<u8>],
-    segment: u64,
-    start: u64,
-) -> Result<(), OpenError> {
+fn matches_groups(run: &[Vec<u8>], built: &[Vec<u8>], start: u64) -> Result<(), ScanError> {
     if run.iter().flatten().eq(built.iter().flatten()) {
         Ok(())
     } else {
-        Err(OpenError::Corrupt {
-            segment,
-            position: start,
-        })
+        Err(ScanError::Run(start))
     }
 }

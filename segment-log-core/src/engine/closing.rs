@@ -19,7 +19,7 @@ pub(super) fn roll_run(
 ) -> [Vec<u8>; 4] {
     let codec::KeyFrames { filter, index } =
         codec::encode_key_frames(log_id, base, epoch, next, filter_at, keys)
-            .expect("the writer rolls before the key index passes the frame limit");
+            .expect("the writer and the scan keep a segment's keys within the key index");
     let footer = footer(
         log_id,
         epoch,
@@ -68,7 +68,7 @@ fn footer(
         streams,
     };
     codec::encode_footer(log_id, epoch, next, &footer)
-        .expect("the writer rolls before the footer passes the frame limit")
+        .expect("the writer and the scan keep a segment's streams within the footer")
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

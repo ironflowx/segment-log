@@ -31,9 +31,10 @@ pub(super) fn open(
     storage: &dyn Storage,
     dir: &Path,
     hash: impl FnOnce(codec::LogId) -> KeyHash,
-    version: u16,
+    limits: Limits,
     parallel: bool,
 ) -> Result<Recovered, OpenError> {
+    let version = limits.format_version;
     match call(storage, dir, Purpose::Open, Op::CreateDir) {
         Ok(_) => (),
         Err(e) if e.kind() == io::ErrorKind::AlreadyExists => (),
@@ -88,7 +89,7 @@ pub(super) fn open(
         bases.push(0);
     }
 
-    let mut found = survey::survey(&reader, dir, &bases, hash, version)?;
+    let mut found = survey::survey(&reader, dir, &bases, hash, limits)?;
     let newest = *bases.last().unwrap();
     let epoch = match found.newest.ending {
         // A sealed log starts no writer, so it needs no next epoch.

@@ -2,6 +2,7 @@
 //! `truncate` is in [`super::repair_truncate`].
 use super::closing_runs::closing_run_at;
 use super::support::{bounded, fixtures::*, raw};
+use crate::engine::Limits;
 use crate::repair::{Apply, Class, Error, Report, apply_with, plan_with, verify_with};
 use crate::storage::{Call, Op, Purpose, Storage, sim::Event, sim::Outcome};
 use crate::{codec, *};
@@ -10,7 +11,7 @@ use std::path::Path;
 pub(super) const VERSION: u16 = codec::FORMAT_VERSION;
 
 fn verify(sim: &Sim) -> Report {
-    verify_with(sim, Path::new("/log"), VERSION).unwrap()
+    verify_with(sim, Path::new("/log"), Limits::default()).unwrap()
 }
 
 /// Calls that changed the image: a successful create, write, truncate, removal or sync.
@@ -163,7 +164,7 @@ fn verify_names_each_class_of_damage() {
             let report = verify_unchanged(&sim);
             assert!(report.damaged(), "{label}: {:?}", report.findings);
             let before = sim.image();
-            let outcome = plan_with(&sim, Path::new("/log"), VERSION).unwrap();
+            let outcome = plan_with(&sim, Path::new("/log"), Limits::default()).unwrap();
             assert!(
                 outcome.plan.is_none() && outcome.refusal.is_some(),
                 "{label}"
@@ -173,7 +174,7 @@ fn verify_names_each_class_of_damage() {
                 drop_acknowledged: true,
                 backup: "repair-1",
             };
-            let outcome = apply_with(&sim, Path::new("/log"), VERSION, apply).unwrap();
+            let outcome = apply_with(&sim, Path::new("/log"), Limits::default(), apply).unwrap();
             assert!(outcome.refusal.is_some(), "{label}");
             assert_eq!(sim.image(), before, "{label}");
             classes(&report)
@@ -263,7 +264,7 @@ fn verify_fails_on_a_short_read_inside_the_newest_segment() {
         let after = sim.trace().1;
         let targets = whole_reads(&after[before.len()..], Purpose::Recovery);
         assert_each_short_read_fails(seed, &before, &targets, |replay| {
-            verify_with(replay, Path::new("/log"), VERSION).map(|r| classes(&r))
+            verify_with(replay, Path::new("/log"), Limits::default()).map(|r| classes(&r))
         });
     });
 }
@@ -288,15 +289,16 @@ fn a_short_read_of_a_class_a_segment_fails_verify_and_plan() {
             .flat_map(|purpose| whole_reads(&after[before.len()..], purpose))
             .collect();
         assert_each_short_read_fails(seed, &before, &targets, |replay| {
-            verify_with(replay, Path::new("/log"), VERSION).map(|r| classes(&r))
+            verify_with(replay, Path::new("/log"), Limits::default()).map(|r| classes(&r))
         });
 
         let (seed, before) = sim.trace();
-        assert!(plan_with(&sim, Path::new("/log"), VERSION).is_ok());
+        assert!(plan_with(&sim, Path::new("/log"), Limits::default()).is_ok());
         let after = sim.trace().1;
         let targets = whole_reads(&after[before.len()..], Purpose::Repair);
         assert_each_short_read_fails(seed, &before, &targets, |replay| {
-            plan_with(replay, Path::new("/log"), VERSION).map(|outcome| outcome.plan.is_some())
+            plan_with(replay, Path::new("/log"), Limits::default())
+                .map(|outcome| outcome.plan.is_some())
         });
     });
 }
@@ -348,7 +350,7 @@ fn verify_fails_while_another_process_holds_the_lock() {
         let sim = Sim::new(656);
         let log = open(&sim);
         let before = sim.image();
-        let result = verify_with(&sim, Path::new("/log"), VERSION);
+        let result = verify_with(&sim, Path::new("/log"), Limits::default());
         assert!(matches!(result, Err(Error::Locked)), "{result:?}");
         assert_eq!(sim.image(), before);
         drop(log);

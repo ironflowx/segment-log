@@ -232,3 +232,40 @@ fn a_sealed_log_reads_back_through_a_log_reader() {
         std::panic::resume_unwind(panic);
     }
 }
+
+/// Given a closed log on real storage whose one segment file then grows to 4 GiB, which no writer
+/// makes: key index positions are 4 bytes
+/// When it is opened, opened for reading and verified
+/// Then each refuses it at 4 GiB, `verify` with class B, and the file keeps its length
+///
+/// Cases: RECOVERY-FIXTURES
+#[test]
+fn a_newest_segment_of_4_gib_is_corrupt() {
+    const LENGTH: u64 = 1 << 32;
+    let _deadline = deadline::Deadline::new(Duration::from_secs(10), || {});
+    let dir = std::env::temp_dir().join(format!("segment-log-4-gib-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let log = SegmentLog::open(&dir, Options::default()).unwrap();
+    let records = vec![record(0)];
+    log.append(Submit { records }).unwrap().wait().unwrap();
+    drop(log);
+    let segment = dir.join("00000000000000000000.seg");
+    let file = std::fs::File::options().write(true).open(&segment).unwrap();
+    // A hole, so the file takes no space.
+    file.set_len(LENGTH).unwrap();
+    let refused = |error: Option<OpenError>| matches!(error, Some(OpenError::Corrupt { segment: 0, position }) if position == LENGTH);
+    assert!(refused(SegmentLog::open(&dir, Options::default()).err()));
+    assert!(refused(LogReader::open(&dir).err()));
+    let report = repair::verify(&dir).unwrap();
+    let found = report
+        .findings
+        .iter()
+        .map(|f| (f.class, f.segment, f.position));
+    assert!(
+        found.eq([(repair::Class::B, 0, LENGTH)]),
+        "{:?}",
+        report.findings
+    );
+    assert_eq!(file.metadata().unwrap().len(), LENGTH);
+    std::fs::remove_dir_all(dir).unwrap();
+}

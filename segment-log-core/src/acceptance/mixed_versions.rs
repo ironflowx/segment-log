@@ -14,10 +14,7 @@ const MODES: [Crash; 3] = [Crash::Kill, Crash::PowerLoss, Crash::PowerLossTorn];
 /// Opens the log as a build that writes `version` and reads 3 up to it.
 fn open_at(sim: &Sim, version: u16, roll_bytes: u64) -> Result<SegmentLog, OpenError> {
     let hooks = Hooks {
-        limits: Limits {
-            format_version: version,
-            ..Limits::default()
-        },
+        limits: Limits::at_version(version),
         ..Hooks::default()
     };
     let options = Options {
@@ -125,11 +122,13 @@ fn a_log_written_at_one_version_is_appended_to_at_the_next() {
         // Read-only across both versions once sealed, and refused by a version 3 reader.
         open_at(&sim, NEXT, EVERY_GROUP).unwrap().seal().unwrap();
         let storage: Arc<dyn crate::storage::Storage> = Arc::new(sim.clone());
-        let reader = LogReader::at_version(Path::new("/log"), storage.clone(), NEXT).unwrap();
+        let reader =
+            LogReader::with_limits(Path::new("/log"), storage.clone(), Limits::at_version(NEXT))
+                .unwrap();
         let records = reader.read(0, 100).unwrap();
         let read: Vec<_> = records.into_iter().map(|r| r.payload).collect();
         assert_eq!(read, [b"a", b"b", b"c"]);
-        let refused = LogReader::at_version(Path::new("/log"), storage, 3);
+        let refused = LogReader::with_limits(Path::new("/log"), storage, Limits::at_version(3));
         assert!(matches!(refused, Err(OpenError::UnsupportedVersion(4))));
     });
 }
@@ -282,6 +281,6 @@ fn check_older_after_newer(segments: &[(u64, Vec<u8>)]) {
     assert!(corrupt(open_at(&sim, NEXT, EVERY_GROUP).map(drop)));
     assert_eq!(raw::segments(&sim), segments);
     let storage: Arc<dyn crate::storage::Storage> = Arc::new(sim.clone());
-    let reader = LogReader::at_version(Path::new("/log"), storage, NEXT);
+    let reader = LogReader::with_limits(Path::new("/log"), storage, Limits::at_version(NEXT));
     assert!(corrupt(reader.map(drop)));
 }

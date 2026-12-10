@@ -2,6 +2,7 @@
 //! synced, so open no longer truncates a damaged last group as a torn tail.
 use super::support::{bounded, fixtures::*, raw};
 use crate::engine::Hooks;
+use crate::engine::Limits;
 use crate::storage::{
     Call, Op, Purpose,
     sim::{Crash, Event, Fault},
@@ -178,7 +179,7 @@ fn a_poisoned_writer_or_a_failed_flush_writes_no_close_frame() {
         let sim = Sim::new(1833);
         let hooks = Hooks {
             background_seal: true,
-            limits: crate::engine::Limits {
+            limits: Limits {
                 keyed_records: 1,
                 ..Default::default()
             },
@@ -368,7 +369,7 @@ fn apply(sim: &Sim, at: (u64, u64), backup: &str) -> repair::Outcome {
         drop_acknowledged: true,
         backup,
     };
-    repair::apply_with(sim, Path::new("/log"), raw::VERSION, apply).unwrap()
+    repair::apply_with(sim, Path::new("/log"), Limits::default(), apply).unwrap()
 }
 
 /// An unsealed segment of two groups and the close frame of a clean drop, whose second group,
@@ -418,7 +419,7 @@ fn assert_sealed_with_one_record(sim: &Sim, label: &str) {
 fn a_class_f_repair_with_a_close_frame_proof_that_has_room_seals_the_log() {
     bounded(|| {
         let (sim, bad, bytes) = damage_before_a_close_frame(300);
-        let report = repair::verify_with(&sim, Path::new("/log"), raw::VERSION).unwrap();
+        let report = repair::verify_with(&sim, Path::new("/log"), Limits::default()).unwrap();
         let found: Vec<_> = report
             .findings
             .iter()
@@ -449,7 +450,7 @@ fn a_class_f_repair_moves_a_close_frame_proof_past_its_seal_run() {
     bounded(|| {
         let (sim, bad, bytes) = damage_before_a_close_frame(1);
         let close_at = (bytes.len() - 32) as u64;
-        let plan = repair::plan_with(&sim, Path::new("/log"), raw::VERSION).unwrap();
+        let plan = repair::plan_with(&sim, Path::new("/log"), Limits::default()).unwrap();
         assert_eq!(plan.refusal, None);
         let kept = bytes[..bad as usize].to_vec();
         let run = raw::seal_run(&kept, 2);
