@@ -128,7 +128,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
 
-`make check` runs these and the rest of CI's `check` job: the scenarios again at two small roll sizes, the simulation feature, the script tests and the dependency rule. A release starts with a pull request that `make release-prep VERSION=X.Y.Z` edits. Once it is on `main`, try `make release-dry-run VERSION=X.Y.Z`, then run `make release VERSION=X.Y.Z` ([scripts/release.sh](scripts/release.sh)).
+`make check` runs these and the rest of CI's `check` job: the scenarios again at two small roll sizes, the core's own tests at two small read windows, the simulation feature, the script tests and the dependency rule. A release starts with a pull request that `make release-prep VERSION=X.Y.Z` edits. Once it is on `main`, try `make release-dry-run VERSION=X.Y.Z`, then run `make release VERSION=X.Y.Z` ([scripts/release.sh](scripts/release.sh)).
 
 The Go client runs the shared conformance cases against a server binary (the same lines work in fish, zsh and bash):
 

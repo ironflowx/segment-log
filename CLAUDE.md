@@ -47,7 +47,7 @@ All ADRs are `Proposed` until the owner accepts them. A Proposed ADR is still th
 
 Toolchain: pinned in `rust-toolchain.toml`. Edition 2024.
 
-Run `make check` before you push. It is what CI's `check` job runs on Linux and macOS: the script tests, the dependency rule of ADR 0012 and ADR 0058, format, clippy, the workspace tests, the tests again at two small roll sizes, and the simulation feature. `make` lists its parts, for a quicker loop. On Linux the job also verifies a live `strace` of a roll. When it fails, its artifact holds that trace under the fixture's name, so a recapture is a download ([how](docs/acceptance-tests.md#evidence)).
+Run `make check` before you push. It is what CI's `check` job runs on Linux and macOS: the script tests, the dependency rule of ADR 0012 and ADR 0058, format, clippy, the workspace tests, the tests again at two small roll sizes, the core's own tests at two small read windows, and the simulation feature. `make` lists its parts, for a quicker loop. On Linux the job also verifies a live `strace` of a roll. When it fails, its artifact holds that trace under the fixture's name, so a recapture is a download ([how](docs/acceptance-tests.md#evidence)).
 
 CI also runs the MSRV build, `cargo-semver-checks` against the last release tag, the Go client's conformance tests against the server (`clients/go`: `gofmt`, `go vet`, `go test` with `SEGMENT_LOG_SERVER` set), and the musl footprint check.
 

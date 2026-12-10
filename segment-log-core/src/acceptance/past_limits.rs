@@ -16,11 +16,13 @@ const FOOTER: Limits = Limits {
     footer_body: 24 + 8 + RECORDS as usize * (28 + 1),
     keyed_records: codec::KEYED_RECORD_LIMIT,
     format_version: raw::VERSION,
+    read_window: 64 * 1024,
 };
 const KEYS: Limits = Limits {
     footer_body: codec::FRAME_BODY_LIMIT,
     keyed_records: RECORDS as usize,
     format_version: raw::VERSION,
+    read_window: 64 * 1024,
 };
 
 /// A segment of `count` groups of one record each, and the position of its last group.

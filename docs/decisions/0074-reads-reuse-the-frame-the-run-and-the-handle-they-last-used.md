@@ -71,7 +71,7 @@ We will build Option B.
 
 A frame "read alone" is a kept frame of a sealed segment's table, a frame that runs past its window, or a frame of the newest segment that is not part of a run. A frame that a `read` decodes from a window or a run is not held: its read is at most 64 KiB already. A `read` that takes the held frame as the first frame of a run reads it again with the run.
 
-**Runs.** In the newest segment, a `read` takes group frames that follow one another, and that end within 64 KiB (`WALK_CHUNK`) of the first one's start, with one storage read. It checks each frame's CRC, base offset and record count as before. A short read fails at the first frame it cuts, with `Corrupt`, as a short read of one frame does.
+**Runs.** In the newest segment, a `read` takes group frames that follow one another, and that end within 64 KiB (`READ_WINDOW`) of the first one's start, with one storage read. It checks each frame's CRC, base offset and record count as before. A short read fails at the first frame it cuts, with `Corrupt`, as a short read of one frame does.
 
 **Read handles.** Real storage keeps the read-only handles of the 8 files that lookup reads (`Purpose::Lookup` and `Purpose::KeyIndex`) used last. Open's reads and recovery's reads keep none. `Op::Remove` drops the removed file's handle. The file being written still serves its own reads from its write handle.
 

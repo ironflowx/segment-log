@@ -4,6 +4,7 @@ use super::support::{
     oracle::{self, Answer},
     raw,
 };
+use crate::engine::Limits;
 use crate::storage::{
     Call, Op, Purpose, Storage,
     sim::{Event, Fault},
@@ -19,6 +20,16 @@ fn rolling() -> Options {
         roll_bytes: ROLL_BYTES,
         ..options()
     }
+}
+
+/// `open_with` at the 64 KiB read window, whatever the test run's window is, for a scenario that
+/// counts lookup reads or places its frames by that window.
+fn open_wide(sim: &Sim, options: Options) -> SegmentLog {
+    let limits = Limits {
+        read_window: WINDOW,
+        ..Limits::default()
+    };
+    open_limited(sim, options, limits)
 }
 
 fn open_rolling(sim: &Sim) -> SegmentLog {
@@ -372,7 +383,7 @@ fn a_failed_walk_of_a_sealed_segment_is_an_error_that_the_next_read_retries() {
             (Fault::Corrupt(8, 0xff), true),
             (Fault::Corrupt(20, 1), true),
         ] {
-            let log = open_rolling(&sim);
+            let log = open_wide(&sim, rolling());
             sim.inject(walk.clone(), fault.clone());
             let result = log.read(0, usize::MAX);
             if corrupt {
@@ -436,7 +447,7 @@ fn a_sealed_segment_larger_than_one_walk_read_is_read_in_full() {
         let straddler = 64 + 63 * FRAME as u64;
         assert!(straddler < 64 + 64 * 1024 && straddler + 32 > 64 + 64 * 1024);
 
-        let log = open_with(&sim, options());
+        let log = open_wide(&sim, options());
         let lookups = || {
             sim.count(
                 Path::new(&raw::segment(0)),
@@ -477,7 +488,7 @@ fn windowed_options() -> Options {
 /// one record into the next, of one record per group. Each sealed segment holds `LARGE_AT`
 /// frames of `SMALL` bytes, one of `LARGE` bytes, then frames of `SMALL` bytes up to the roll.
 fn windowed(sim: &Sim, sealed: usize, budget: Option<usize>) -> (SegmentLog, Vec<Record>) {
-    let log = open_with(sim, windowed_options());
+    let log = open_wide(sim, windowed_options());
     if let Some(budget) = budget {
         log.set_frame_table_budget(budget);
     }
@@ -590,7 +601,7 @@ fn reads_keep_a_bounded_number_of_frame_tables() {
         assert_records(&log.read(0, usize::MAX).unwrap(), &expected);
         drop(log);
 
-        let log = open_with(&sim, windowed_options());
+        let log = open_wide(&sim, windowed_options());
         log.set_frame_table_budget(2 * windowed_table());
         assert!(reads(&log, 1, 10) > 1, "the first read walks the segment");
         hits(&log, 1);
@@ -624,7 +635,7 @@ fn damage_after_a_walk_fails_reads_of_its_window_and_keeps_the_table() {
         let sim = Sim::new(407);
         let (log, expected) = windowed(&sim, 1, None);
         drop(log);
-        let log = open_with(&sim, windowed_options());
+        let log = open_wide(&sim, windowed_options());
         let path = raw::segment(0);
         let count = || sim.count(Path::new(&path), Purpose::Lookup, &Op::Read(0, 0));
         assert_records(&log.read(10, 1).unwrap(), &expected[10..=10]);
@@ -843,7 +854,7 @@ fn a_read_of_small_groups_in_the_newest_segment_makes_one_lookup_read() {
         let sim = Sim::new(410);
         // A roll size that the groups stay under, whatever the test run's roll size is.
         let open = || {
-            open_with(
+            open_wide(
                 &sim,
                 Options {
                     roll_bytes: 1 << 20,

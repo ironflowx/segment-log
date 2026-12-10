@@ -100,6 +100,9 @@ pub(crate) struct Limits {
     /// The format version this build writes, and the newest it reads. Tests raise it to stand in
     /// for a later build until a real version 4 exists (ADR 0064, Enforcement).
     pub format_version: u16,
+    /// `view::READ_WINDOW`. Not an option: only test and fuzz builds lower it, so that a read works in many windows
+    /// of a small segment (issue 239).
+    pub read_window: u64,
 }
 #[cfg(test)]
 impl Limits {
@@ -110,12 +113,33 @@ impl Limits {
         }
     }
 }
+#[cfg(not(test))]
+fn default_read_window() -> u64 {
+    view::READ_WINDOW
+}
+/// A small `SEGMENT_LOG_TEST_READ_WINDOW` reruns every scenario across read windows.
+#[cfg(test)]
+fn default_read_window() -> u64 {
+    let Ok(value) = std::env::var("SEGMENT_LOG_TEST_READ_WINDOW") else {
+        return view::READ_WINDOW;
+    };
+    let window = value
+        .parse()
+        .expect("SEGMENT_LOG_TEST_READ_WINDOW is a number of bytes");
+    assert!(
+        window >= view::PREFIX as u64,
+        "a walk reads a whole frame header, so SEGMENT_LOG_TEST_READ_WINDOW is at least {}",
+        view::PREFIX
+    );
+    window
+}
 impl Default for Limits {
     fn default() -> Self {
         Self {
             footer_body: codec::FRAME_BODY_LIMIT,
             keyed_records: codec::KEYED_RECORD_LIMIT,
             format_version: codec::FORMAT_VERSION,
+            read_window: default_read_window(),
         }
     }
 }
@@ -228,6 +252,7 @@ fn prepare(
         published: Mutex::new(published),
         tables: Mutex::default(),
         held: Mutex::default(),
+        read_window: limits.read_window,
     });
     let poisoned = Arc::new(std::sync::atomic::AtomicBool::new(false));
     #[cfg(test)]

@@ -470,7 +470,7 @@ fn rebuild(
         filter_at: scan.end,
         footer_at: scan.end + (run[0].len() + run[1].len()) as u64,
     };
-    kept.published.roll(epoch, epoch);
+    kept.published.roll(epoch, epoch, kept.limits.read_window);
     kept.epoch = epoch;
     Ok(Some(Rebuilt {
         start: scan.end,

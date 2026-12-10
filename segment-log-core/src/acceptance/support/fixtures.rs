@@ -1,3 +1,4 @@
+use crate::engine::{Hooks, Limits};
 pub(crate) use crate::storage::sim::Sim;
 use crate::storage::{
     Call, Op, Purpose, Value,
@@ -21,8 +22,16 @@ pub(crate) fn open(sim: &Sim) -> SegmentLog {
 }
 /// Opens the log at `/log`, and checks that recovery left every sealed segment as it was.
 pub(crate) fn open_with(sim: &Sim, options: Options) -> SegmentLog {
+    open_limited(sim, options, Limits::default())
+}
+pub(crate) fn open_limited(sim: &Sim, options: Options, limits: Limits) -> SegmentLog {
     let before = super::raw::segments(sim);
-    let log = SegmentLog::with_storage(Path::new("/log"), options, Arc::new(sim.clone())).unwrap();
+    let hooks = Hooks {
+        limits,
+        ..Hooks::default()
+    };
+    let log =
+        SegmentLog::with_hooks(Path::new("/log"), options, Arc::new(sim.clone()), hooks).unwrap();
     super::oracle::sealed_unchanged(&before, &super::raw::segments(sim));
     log
 }
