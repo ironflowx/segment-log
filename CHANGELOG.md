@@ -16,6 +16,7 @@ Each release lists its API breaks with a migration note, its format version bump
 ### Fixed
 
 - **`repair` no longer calls a directory with no segment healthy** ([issue 232](https://github.com/ironflowx/segment-log/issues/232)). `verify` on such a directory, as a mistyped `--dir` can name, exited 0 with "no damage" and left a `LOCK` file there. `truncate` exited 3. Both now exit 2 and create no file.
+- **`repair verify` reports a format version that goes backwards** as class E, as [ADR 0066](docs/decisions/0066-append-time-is-advisory-and-versions-never-go-back.md) says. Open refuses a log in which a segment has an older format version than the one before it, which only a hand copy or damage can produce. `verify` found no damage in such a log, and exited 0.
 
 No format change. The protocol versions are unchanged.
 
