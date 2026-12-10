@@ -8,6 +8,10 @@ pub const USAGE: &str = "usage: segment-log-server --dir <path> (--unix <socket-
 --vsock-port <port>) [--linger-us <n>] [--group-byte-cap <n>] [--roll-bytes <n>] [--queue-capacity <n>] \
 [--pending-byte-budget <n>] [--max-connections <n>] [--read-only]";
 
+/// Above this, twice the cap does not fit 32 bits. A writable open refuses much less (api.md,
+/// Option validation), but `--read-only` gives the core no options to check.
+const GROUP_BYTE_CAP_LIMIT: usize = (1 << 31) - 1;
+
 /// Where the server listens: exactly one transport per process (ADR 0058).
 pub enum Listen {
     Unix(PathBuf),
@@ -58,6 +62,15 @@ pub fn parse(mut args: impl Iterator<Item = String>) -> Result<Config, String> {
             "--max-connections" => max_connections = size()?,
             _ => return Err(format!("unknown flag {flag}")),
         }
+    }
+    if options.group_byte_cap > GROUP_BYTE_CAP_LIMIT {
+        return Err(format!(
+            "--group-byte-cap: at most {GROUP_BYTE_CAP_LIMIT}: {}",
+            options.group_byte_cap
+        ));
+    }
+    if max_connections == 0 {
+        return Err("--max-connections: at least 1: 0".into());
     }
     let listen = match (unix, vsock) {
         (Some(path), None) => Listen::Unix(path),
@@ -121,6 +134,28 @@ mod tests {
         assert!(parse(args(&["--dir", "d", "--unix", "s", "--bogus", "1"])).is_err());
         assert!(parse(args(&["--dir", "d", "--unix", "s", "--roll-bytes", "x"])).is_err());
         assert!(parse(args(&["--dir"])).is_err());
+    }
+
+    /// Given a command line that serves, with or without `--read-only`
+    /// When `--max-connections` is 0 or `--group-byte-cap` is 2 GiB
+    /// Then it is refused, and the error names the flag
+    /// When `--max-connections` is 1 or `--group-byte-cap` is one byte less than 2 GiB
+    /// Then it is taken
+    /// Cases: SERVER-FLAGS
+    #[test]
+    fn a_cap_that_cannot_serve_is_an_error() {
+        let serve = ["--dir", "d", "--unix", "s"];
+        for mode in [&[][..], &["--read-only"]] {
+            let with = |flag, value| parse(args(&[&serve, mode, &[flag, value]].concat()));
+            for (flag, refused, taken) in [
+                ("--max-connections", "0", "1"),
+                ("--group-byte-cap", "2147483648", "2147483647"),
+            ] {
+                let error = with(flag, refused).err().unwrap();
+                assert!(error.starts_with(flag), "{error}");
+                assert!(with(flag, taken).is_ok(), "{flag} {taken}");
+            }
+        }
     }
 
     #[test]

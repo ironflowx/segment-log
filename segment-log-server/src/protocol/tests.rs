@@ -154,6 +154,8 @@ fn bodies_above_the_cap_are_discarded_or_malformed_before_reading() {
     let cap = frame_cap(1024 * 1024);
     assert_eq!(cap, 2 * 1024 * 1024);
     assert_eq!(frame_cap(49), 64 * 1024);
+    assert_eq!(frame_cap(8 * 1024 * 1024), 16 * 1024 * 1024);
+    assert_eq!(frame_cap(8 * 1024 * 1024 + 1), 16 * 1024 * 1024);
     let at = |len: usize, kind| Header {
         body_len: len,
         kind,
