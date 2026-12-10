@@ -36,9 +36,21 @@ impl Job {
 struct Queued {
     bytes: Mutex<Option<usize>>,
     changed: Condvar,
+    /// The reader has stopped for room at least once.
+    #[cfg(test)]
+    waited: std::sync::atomic::AtomicBool,
 }
 
 impl Queued {
+    fn new() -> Arc<Self> {
+        Arc::new(Self {
+            bytes: Mutex::new(Some(0)),
+            changed: Condvar::new(),
+            #[cfg(test)]
+            waited: Default::default(),
+        })
+    }
+
     fn lock(&self) -> MutexGuard<'_, Option<usize>> {
         // A panic while holding this lock leaves only plain data behind, so keep going.
         self.bytes.lock().unwrap_or_else(|e| e.into_inner())
@@ -67,7 +79,14 @@ impl Jobs {
     /// Waits while the queued answers pass `frame_cap`. An answer is at most about one
     /// `frame_cap`, so a connection queues less than about two.
     fn wait_for_room(&self, frame_cap: usize) {
-        let full = |bytes: &mut Option<usize>| bytes.is_some_and(|bytes| bytes > frame_cap);
+        let full = |bytes: &mut Option<usize>| {
+            let full = bytes.is_some_and(|bytes| bytes > frame_cap);
+            #[cfg(test)]
+            self.queued
+                .waited
+                .fetch_or(full, std::sync::atomic::Ordering::SeqCst);
+            full
+        };
         drop(self.queued.changed.wait_while(self.queued.lock(), full));
     }
 }
@@ -90,11 +109,21 @@ pub fn serve<S>(stream: S, writer: S, log: Arc<Log>, frame_cap: usize, slot: Slo
 where
     S: Read + Write + Send + 'static,
 {
+    start(stream, writer, log, frame_cap, slot, Queued::new())
+}
+
+fn start<S>(
+    stream: S,
+    writer: S,
+    log: Arc<Log>,
+    frame_cap: usize,
+    slot: Slot,
+    queued: Arc<Queued>,
+) -> io::Result<()>
+where
+    S: Read + Write + Send + 'static,
+{
     let (sender, queue) = sync_channel(PIPELINE_DEPTH);
-    let queued = Arc::new(Queued {
-        bytes: Mutex::new(Some(0)),
-        changed: Condvar::new(),
-    });
     let answering = Answering(Arc::clone(&queued));
     let jobs = Jobs {
         queue: sender,
@@ -117,8 +146,8 @@ fn poisoned(status: &Status) -> bool {
     )
 }
 
-/// Stops adding ready answers to one write past this size. Queued answers already bound the
-/// connection's memory (`Queued`); this keeps a batch from doubling it.
+/// Stops adding ready answers to one write past this size, so that the write's buffer, a second
+/// copy of its answers, stays near the size of one answer.
 const BATCH_BYTES: usize = 64 * 1024;
 
 /// Sends every answer that is ready together in one write, in request order: each write costs a
@@ -136,23 +165,21 @@ fn write_answers(mut stream: impl Write, queue: Receiver<Job>, answering: Answer
             Job::Append(pending, _) => append_answer(pending.wait(), slot),
         });
         while bytes.len() < BATCH_BYTES {
-            match queue.try_recv() {
-                Ok(Job::Ready(answer)) => {
-                    batch += answer.len();
-                    bytes.extend(answer);
-                }
-                Ok(Job::Append(pending, len)) => match pending.try_wait() {
-                    Ok(result) => {
-                        batch += len;
-                        bytes.extend(append_answer(result, slot));
-                    }
+            let Ok(job) = queue.try_recv() else {
+                break;
+            };
+            let len = job.answer_len();
+            match job {
+                Job::Ready(answer) => bytes.extend(answer),
+                Job::Append(pending, _) => match pending.try_wait() {
+                    Ok(result) => bytes.extend(append_answer(result, slot)),
                     Err(pending) => {
                         head = Some(Job::Append(pending, len));
                         break;
                     }
                 },
-                Err(_) => break,
             }
+            batch += len;
         }
         if stream.write_all(&bytes).is_err() {
             return;
@@ -311,6 +338,9 @@ mod tests {
         input: Arc<Mutex<VecDeque<Vec<u8>>>>,
         reads: Arc<AtomicUsize>,
         writes: Arc<Mutex<Vec<Vec<u8>>>>,
+        /// The connection's queued bytes as each write began, beside `writes`.
+        counted: Arc<Mutex<Vec<usize>>>,
+        queued: Arc<Queued>,
         /// Each write waits here: it fails with the error sent, or succeeds once the sender is
         /// gone.
         held: Arc<Mutex<Receiver<io::Error>>>,
@@ -335,9 +365,11 @@ mod tests {
 
     impl Write for Stream {
         fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            let counted = self.queued.lock().unwrap();
             if let Ok(error) = self.held.lock().unwrap().recv() {
                 return Err(error);
             }
+            self.counted.lock().unwrap().push(counted);
             self.writes.lock().unwrap().push(buf.to_vec());
             Ok(buf.len())
         }
@@ -390,12 +422,15 @@ mod tests {
             input: Arc::new(Mutex::new(input)),
             reads: Arc::default(),
             writes: Arc::default(),
+            counted: Arc::default(),
+            queued: Queued::new(),
             held: Arc::new(Mutex::new(held)),
         };
         let server = Server::new(1);
         let slot = server.admit(Box::new(|| {})).unwrap();
         let log = Arc::new(Log::Writer(log));
-        serve(stream.clone(), stream.clone(), log, frame_cap, slot).unwrap();
+        let queued = Arc::clone(&stream.queued);
+        start(stream.clone(), stream.clone(), log, frame_cap, slot, queued).unwrap();
         let served = Served {
             stream,
             server,
@@ -405,12 +440,21 @@ mod tests {
     }
 
     impl Served {
-        /// The stream, once both of the connection's threads have finished.
+        /// The stream, once both of the connection's threads have finished. Each write's answers
+        /// were counted until the write ended, and the last write left nothing else counted.
         fn finish(self) -> Stream {
             let started = Instant::now();
             self.server.wait_until_idle(Duration::from_secs(10));
             assert!(started.elapsed() < Duration::from_secs(10), "not finished");
             std::fs::remove_dir_all(self.dir).unwrap();
+            {
+                let writes = self.stream.writes.lock().unwrap();
+                let counted = self.stream.counted.lock().unwrap();
+                for (write, counted) in writes.iter().zip(&*counted) {
+                    assert!(write.len() <= *counted, "{} of {counted}", write.len());
+                }
+                assert_eq!(writes.last().map(Vec::len), counted.last().copied());
+            }
             self.stream
         }
     }
@@ -484,9 +528,9 @@ mod tests {
     /// Requests that the stalled client sends after Hello, each in its own packet.
     const READS: usize = 20;
 
-    /// A client that sent Hello and `READS` requests to read the whole log, and reads no answer.
-    /// Each answer is most of `frame_cap`, so two of them pass it. Returns once the server has
-    /// had time to take every request that it will.
+    /// A client that sent Hello and `READS` reads, from offsets 0 and 1 in turn, and reads no
+    /// answer. Any two answers in a row pass `frame_cap`. Returns once the server's reader waits
+    /// for room.
     fn stalled() -> (Served, Sender<io::Error>) {
         let options = Options {
             group_byte_cap: 64 * 1024,
@@ -498,26 +542,25 @@ mod tests {
             key: None,
             payload: vec![0x5a; 30 * 1024],
         };
-        let read = || protocol::encode_request(&Request::Read { from: 0, max: 4 });
-        let input = [hello()]
-            .into_iter()
-            .chain((0..READS).map(|_| read()))
-            .collect();
+        let read = |place: usize| {
+            let from = place as u64 % 2;
+            protocol::encode_request(&Request::Read { from, max: 4 })
+        };
+        let input = [hello()].into_iter().chain((0..READS).map(read)).collect();
         let (served, hold) = serve_log(options, (0..4).map(record).collect(), input);
         let deadline = Instant::now() + Duration::from_secs(10);
-        while served.stream.reads.load(Ordering::SeqCst) < 3 {
-            assert!(Instant::now() < deadline, "the server took no requests");
+        while !served.stream.queued.waited.load(Ordering::SeqCst) {
+            assert!(Instant::now() < deadline, "the reader never waited");
             thread::yield_now();
         }
-        thread::sleep(Duration::from_millis(200));
         (served, hold)
     }
 
-    /// Given a client that pipelines 20 reads, each answered with most of `frame_cap`
+    /// Given a client that pipelines 20 reads, of which any two answers in a row pass `frame_cap`
     /// When it reads no answer
-    /// Then the server takes Hello and two reads, whose answers pass `frame_cap`, and no more
-    /// When it reads its answers
-    /// Then every answer arrives, in full
+    /// Then the server takes Hello and two reads, and its reader waits
+    /// When the client reads its answers
+    /// Then every answer arrives, in full and in request order
     /// Cases: TRANSPORT-QUEUED-BYTES
     #[test]
     fn a_client_that_reads_no_answers_stops_at_one_frame_cap_of_them() {
@@ -527,9 +570,16 @@ mod tests {
         let stream = served.finish();
         let answers = answers(&stream.writes.lock().unwrap().concat());
         assert_eq!(answers.len(), 1 + READS);
-        for (kind, body) in &answers[1..] {
-            assert_eq!(*kind, protocol::READ | 0x80);
-            assert!(body.len() > 4 * 30 * 1024, "{} bytes", body.len());
+        for (place, (kind, body)) in answers[1..].iter().enumerate() {
+            assert_eq!(*kind, protocol::READ | 0x80, "answer {place}");
+            // Status, count, then the first record's offset (protocol.md).
+            let from = place as u64 % 2;
+            assert_eq!(
+                body[2..6],
+                (4 - from as u32).to_le_bytes(),
+                "answer {place}"
+            );
+            assert_eq!(body[6..14], from.to_le_bytes(), "answer {place}");
         }
     }
 
