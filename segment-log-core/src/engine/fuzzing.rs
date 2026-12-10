@@ -224,6 +224,22 @@ impl Promised {
     }
 }
 
+impl Acked {
+    /// `read` starts at `from`, has no gap, and holds each acknowledged record as it was promised.
+    fn check_read(&self, from: u64, read: &[Record]) {
+        assert!(
+            !read.is_empty(),
+            "a read of an acknowledged record is empty"
+        );
+        for (offset, record) in (from..).zip(read) {
+            assert_eq!(record.offset, offset, "a read skipped an offset");
+            if let Some(promised) = self.records.get(&offset) {
+                assert!(promised.is(record), "an acknowledged record changed");
+            }
+        }
+    }
+}
+
 const MAX_STEPS: usize = 64;
 
 fn open_log(sim: &Sim, roll_bytes: u64) -> Result<SegmentLog, OpenError> {
@@ -313,10 +329,7 @@ fn check(log: &SegmentLog, acked: &Acked) {
         let read = log
             .read(record.offset, 1)
             .expect("an acknowledged record reads back");
-        assert!(
-            read.len() == 1 && record.is(&read[0]),
-            "an acknowledged record changed"
-        );
+        acked.check_read(record.offset, &read);
     }
     let watermark = log.watermark();
     for record in records.iter().filter(|r| r.key.is_some()) {
@@ -353,10 +366,7 @@ fn check_reader(sim: &Sim, acked: &Acked) {
         let read = reader
             .read(record.offset, 1)
             .expect("an acknowledged record reads back");
-        assert!(
-            read.len() == 1 && record.is(&read[0]),
-            "an acknowledged record changed"
-        );
+        acked.check_read(record.offset, &read);
     }
 }
 
@@ -364,8 +374,9 @@ fn check_reader(sim: &Sim, acked: &Acked) {
 /// a small roll size so that it rolls often. After every reopen, each acknowledged record reads
 /// back and each keyed one deduplicates to its original position, through the sealed segments'
 /// key frames. Then, if the script asks, one byte of one segment changes, with or without a valid
-/// CRC. The repair tool's verify and plan then report on it, and open and every read either answer
-/// or fail with an error, never a panic.
+/// CRC. The repair tool's verify and plan then report on it, and open, every read and every retry
+/// either answer or fail with an error, never a panic. With the CRC left invalid, no
+/// answer about an acknowledged record is wrong (`reopen_damaged`).
 ///
 /// Cases: FUZZ-LOG
 pub fn build_and_recover_log(data: &[u8]) {
@@ -418,7 +429,7 @@ pub fn build_and_recover_log(data: &[u8]) {
         let dir = Path::new("/log");
         repair::verify_with(&sim, dir, Limits::default()).expect("verify reads any bytes");
         repair::plan_with(&sim, dir, Limits::default()).expect("a plan reads any bytes");
-        reopen_damaged(&sim, roll_bytes, sealed, &acked);
+        reopen_damaged(&sim, roll_bytes, sealed, &acked, flags & 2 == 2);
     }
 }
 
@@ -467,13 +478,35 @@ fn rechecksum(segment: &mut [u8], position: usize) {
     }
 }
 
-/// Open, reads and retries on a damaged log answer or fail with an error; none panics.
-fn reopen_damaged(sim: &Sim, roll_bytes: u64, sealed: bool, acked: &Acked) {
+/// Open, reads and retries on a damaged log answer or fail with an error; none panics. Unless the
+/// damage has a valid CRC (`checksum`), the log also never gives a wrong answer about an
+/// acknowledged record. Open then refuses the log or keeps every one: the script dropped the log
+/// cleanly or sealed it before the damage, so not even the last group passes for a torn tail
+/// (ADR 0071).
+fn reopen_damaged(sim: &Sim, roll_bytes: u64, sealed: bool, acked: &Acked, checksum: bool) {
+    let check_watermark = |watermark| {
+        let last = acked.records.keys().last();
+        assert!(
+            checksum || last.is_none_or(|&last| last < watermark),
+            "open of a damaged log dropped an acknowledged record"
+        );
+    };
+    let check_read = |from, read: Result<Vec<Record>, ReadError>| match read {
+        _ if checksum => {}
+        Ok(read) => acked.check_read(from, &read),
+        Err(ReadError::Corrupt { .. }) => {}
+        Err(error) => panic!("a read of a damaged log failed with {error:?}"),
+    };
+    // Every record that a read can start from, one at a time, then as many as it returns at once.
+    let reads = || {
+        let first = acked.records.keys().next();
+        let singles = acked.records.keys().map(|&offset| (offset, 1));
+        singles.chain(first.map(|&offset| (offset, usize::MAX)))
+    };
     if sealed {
         if let Ok(reader) = LogReader::with_storage(Path::new("/log"), Arc::new(sim.clone())) {
-            for record in acked.records.values() {
-                let _ = reader.read(record.offset, 1);
-            }
+            check_watermark(reader.watermark());
+            reads().for_each(|(from, max)| check_read(from, reader.read(from, max)));
         }
         return;
     }
@@ -489,20 +522,36 @@ fn reopen_damaged(sim: &Sim, roll_bytes: u64, sealed: bool, acked: &Acked) {
         ) => return,
         Err(error) => panic!("open of a damaged log failed with {error:?}"),
     };
-    for record in acked.records.values() {
-        let _ = log.read(record.offset, 1);
-        if record.key.is_some() {
-            let retry = NewRecord {
-                stream: record.stream.clone(),
-                expected: ExpectedRevision::Empty,
-                key: record.key.clone(),
-                payload: record.payload.clone(),
-            };
-            if let Ok(pending) = log.append(Submit {
-                records: vec![retry],
-            }) {
-                let _ = pending.wait();
+    check_watermark(log.watermark());
+    reads().for_each(|(from, max)| check_read(from, log.read(from, max)));
+    for record in acked.records.values().filter(|r| r.key.is_some()) {
+        // A stale expectation, as in `check`: a key that the lookup misses then fails as a new
+        // record, with an error that is not accepted here.
+        let retry = NewRecord {
+            stream: record.stream.clone(),
+            expected: ExpectedRevision::Empty,
+            key: record.key.clone(),
+            payload: record.payload.clone(),
+        };
+        let records = vec![retry];
+        let answer = match log.append(Submit { records }) {
+            Ok(pending) => pending.wait(),
+            Err(AppendError::Poisoned) => Err(CommitError::Poisoned),
+            Err(error) => panic!("a retry on a damaged log got {error:?}"),
+        };
+        match answer {
+            _ if checksum => {}
+            Ok(committed) => {
+                let position = &committed.records[0];
+                assert!(
+                    committed.deduplicated
+                        && (position.offset, position.revision) == (record.offset, record.revision),
+                    "a retry on a damaged log returned another position"
+                );
             }
+            // The lookup met the damage, or an earlier one did.
+            Err(CommitError::Indeterminate | CommitError::Poisoned) => {}
+            Err(error) => panic!("a retry on a damaged log got {error:?}"),
         }
     }
 }
