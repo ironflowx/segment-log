@@ -211,3 +211,29 @@ fn the_background_build_comes_to_cover_every_sealed_segment() {
         log.seal().unwrap();
     });
 }
+
+/// Given a sealed segment with one key more than one read of the log key filter's builder takes
+/// And two keys with the highest hashes, so that one is the last key of that read and the other
+/// is the one key after it
+/// When those keys are retried, before and after a reopen
+/// Then the retry returns their original positions, because the filter holds the keys of every read
+///
+/// Cases: LOG-FILTER-ANSWERS
+#[test]
+fn the_log_key_filter_holds_the_keys_past_the_builders_first_read() {
+    bounded(|| {
+        // The builder reads 64 pages of 255 keys at a time.
+        const KEYS: usize = 64 * 255 + 1;
+        let sim = Sim::new(381);
+        let edge = BTreeMap::from([(key(0, 6), u64::MAX - 1), (key(0, 7), u64::MAX)]);
+        let hooks = hooks(LogFilterMode::Inline, edge);
+        let log = write_history(&sim, &hooks, &[KEYS]);
+        assert_eq!(log.key_memory().log_filter_covered, 1);
+        assert_eq!(reads(&sim, 0, Purpose::LogFilter), 2);
+        assert_retry(&log, &[&key(0, 6), &key(0, 7)], &[6, 7]);
+        drop(log);
+        let log = open_hooked(&sim, &hooks);
+        assert!(log.key_memory().log_filter_covered >= 1);
+        assert_retry(&log, &[&key(0, 6), &key(0, 7)], &[6, 7]);
+    });
+}

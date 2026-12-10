@@ -215,6 +215,32 @@ fn a_seal_run_that_would_reach_the_old_locator_is_refused() {
     });
 }
 
+/// Given a newest segment of more than one read of the backup's copy, with a bad group frame
+/// before a valid one of 1 MiB
+/// When `truncate --apply --drop-acknowledged` runs
+/// Then the backup holds the whole segment, byte for byte
+///
+/// Cases: REPAIR-BACKUP
+#[test]
+fn the_backup_of_a_segment_longer_than_one_read_is_whole() {
+    bounded(|| {
+        let mut bytes = [raw::header(raw::VERSION, 0, 1), raw::group(1, 0, &[b"a"])].concat();
+        let bad = bytes.len();
+        // Large enough that the seal run fits before the last group.
+        bytes.extend(raw::group(1, 1, &[&[b'b'; 200]]));
+        // No part repeats, so a read at a wrong position shows.
+        let last: Vec<u8> = (0..1u32 << 18).flat_map(u32::to_le_bytes).collect();
+        bytes.extend(raw::group(1, 2, &[&last]));
+        bytes[bad + 40] ^= 1;
+        let sim = Sim::new(662);
+        raw::install_segments(&sim, &[(0, bytes.clone())]);
+        let outcome = apply(&sim, (0, bad as u64), true, "repair-1");
+        assert_eq!(outcome.refusal, None);
+        let backup = file(&sim, "/log/repair-1/00000000000000000000.seg");
+        assert!(backup == bytes, "{} of {} bytes", backup.len(), bytes.len());
+    });
+}
+
 /// Given a class A log
 /// When `truncate --apply` runs with an `--at` that differs from the plan's cut
 /// Then it refuses and changes nothing
