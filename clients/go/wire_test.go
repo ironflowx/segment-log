@@ -5,10 +5,15 @@ package segmentlog
 // those directions; the server checks the others.
 
 import (
+	"bufio"
 	"bytes"
+	"encoding/binary"
 	"encoding/hex"
+	"errors"
+	"math"
 	"os"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -127,5 +132,121 @@ func TestWireVectors(t *testing.T) {
 		if !slices.Contains(checked, name) {
 			t.Errorf("answer check %s has no vector", name)
 		}
+	}
+}
+
+// recordedConn keeps what the client writes, and answers with fixed bytes.
+type recordedConn struct {
+	bytes.Reader
+	written []byte
+}
+
+func (c *recordedConn) Write(b []byte) (int, error) {
+	c.written = append(c.written, b...)
+	return len(b), nil
+}
+func (c *recordedConn) Close() error { return nil }
+
+func recorded(answer []byte) (*Client, *recordedConn) {
+	conn := &recordedConn{Reader: *bytes.NewReader(answer)}
+	return &Client{conn: conn, reader: bufio.NewReader(conn)}, conn
+}
+
+// Given a stream id or a key of 65,536 bytes, one more than its length field can hold
+// When it is sent in an Append, or the stream id in a StreamHead, by a Client or a Pool
+// Then the send fails, and not one byte of the request is written
+// Given 65,535 bytes
+// Then it is sent whole
+func TestOversizedLengthsAreNeverSent(t *testing.T) {
+	requests := func(n int) map[string]Request {
+		long := bytes.Repeat([]byte("a"), n)
+		return map[string]Request{
+			"stream":      Append([]NewRecord{{Stream: long}}),
+			"key":         Append([]NewRecord{{Stream: []byte("s"), Key: long}}),
+			"later":       Append([]NewRecord{{Stream: []byte("s")}, {Stream: long}}),
+			"stream-head": StreamHead(long),
+		}
+	}
+	for name, r := range requests(math.MaxUint16 + 1) {
+		c, conn := recorded(nil)
+		if err := c.Send(r); err == nil || errors.Is(err, ErrUnknown) {
+			t.Errorf("%s: Send returned %v, want a refusal", name, err)
+		}
+		if _, err := c.Do(r); err == nil || errors.Is(err, ErrUnknown) {
+			t.Errorf("%s: Do returned %v, want a refusal", name, err)
+		}
+		if len(conn.written) != 0 {
+			t.Errorf("%s: wrote %d bytes", name, len(conn.written))
+		}
+		p := &Pool{}
+		if res := <-p.send(r); res.err == nil || errors.Is(res.err, ErrUnknown) {
+			t.Errorf("%s: the pool returned %v, want a refusal", name, res.err)
+		}
+	}
+	for name, r := range requests(math.MaxUint16) {
+		c, conn := recorded(nil)
+		if err := c.Send(r); err != nil || !bytes.Equal(conn.written, r) || len(r) < math.MaxUint16 {
+			t.Errorf("%s: sent %d of %d bytes (%v)", name, len(conn.written), len(r), err)
+		}
+	}
+}
+
+// allocated is how many bytes f allocates.
+func allocated(f func()) uint64 {
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	f()
+	runtime.ReadMemStats(&after)
+	return after.TotalAlloc - before.TotalAlloc
+}
+
+// Given an answer whose header names a body longer than any server sends
+// When the client receives it
+// Then it fails without allocating that body
+// Given a body of the longest length
+// Then it is received
+func TestAnswerLengthIsBounded(t *testing.T) {
+	header := func(n uint32) []byte {
+		return append(binary.LittleEndian.AppendUint32(nil, n), KindSeal|answerBit, 0, 0, 0)
+	}
+	for _, n := range []uint32{maxAnswerBody + 1, math.MaxUint32} {
+		c, _ := recorded(header(n))
+		var err error
+		size := allocated(func() { _, err = c.Receive() })
+		if err == nil || errors.Is(err, ErrUnknown) {
+			t.Errorf("%d: Receive returned %v, want a refusal", n, err)
+		}
+		if size > 1<<20 {
+			t.Errorf("%d: allocated %d bytes", n, size)
+		}
+	}
+	c, _ := recorded(append(header(maxAnswerBody), make([]byte, maxAnswerBody)...))
+	if _, err := c.Receive(); err == nil || err.Error() != "trailing bytes in answer" {
+		t.Errorf("the longest body was not read and decoded: %v", err)
+	}
+}
+
+// Given a golden answer cut short at each byte, or a record whose lengths pass the answer's end
+// When the client decodes it
+// Then it fails, and does not allocate what the length names
+func TestShortAnswersFailWithoutAllocating(t *testing.T) {
+	names, wire := vectors(t)
+	for _, name := range names {
+		b := wire[name]
+		if b[4]&answerBit == 0 {
+			continue
+		}
+		for end := range len(b) - headerLen {
+			if a, err := decode(b[4], b[headerLen:headerLen+end]); err == nil {
+				t.Errorf("%s cut to %d bytes decoded as %+v", name, end, a)
+			}
+		}
+	}
+	body := bytes.Clone(wire["read-ok"][headerLen:])
+	// Status, count, offset and revision, stream and key lengths, then the payload length.
+	binary.LittleEndian.PutUint32(body[2+4+16+4:], math.MaxUint32)
+	var err error
+	if size := allocated(func() { _, err = decode(KindRead|answerBit, body) }); err == nil || size > 1<<20 {
+		t.Errorf("a payload length past the answer: %v, %d bytes allocated", err, size)
 	}
 }

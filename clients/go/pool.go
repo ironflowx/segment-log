@@ -112,6 +112,9 @@ func (p *Pool) Do(r Request) (Answer, error) {
 }
 
 func (p *Pool) send(r Request) <-chan poolResult {
+	if r == nil {
+		return failed(errTooLong)
+	}
 	if len(r) > 4 && r[4] == KindHello {
 		return failed(errors.New("a pool request cannot be Hello: a second Hello ends the connection"))
 	}

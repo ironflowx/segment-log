@@ -134,7 +134,7 @@ The Go client runs the shared conformance cases against a server binary (the sam
 
 ```sh
 cargo build -p segment-log-server
-env SEGMENT_LOG_SERVER=$PWD/target/debug/segment-log-server go -C clients/go test -count=1 ./...
+env SEGMENT_LOG_SERVER=$PWD/target/debug/segment-log-server go -C clients/go test -race -count=1 ./...
 ```
 
 [testing.md](docs/architecture/testing.md) covers the crash model, the fuzz targets and the benchmarks.
