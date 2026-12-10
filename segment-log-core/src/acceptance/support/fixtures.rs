@@ -1,4 +1,5 @@
 pub(crate) use crate::storage::sim::Sim;
+use crate::storage::{Call, Op, Purpose, sim::Event};
 use crate::*;
 use std::{path::Path, sync::Arc, time::Duration};
 pub(crate) const SEG: &str = "/log/00000000000000000000.seg";
@@ -142,4 +143,31 @@ pub(crate) fn stored(
         offset,
         revision,
     }
+}
+
+/// A log of one acknowledged record with payload `a`, as a crash leaves it: one group frame and no
+/// close frame after it. Built by hand, because a log that is dropped writes a close frame, which
+/// proves its last group.
+pub(crate) fn install_unclosed_group(sim: &Sim) {
+    use super::raw;
+    let group = raw::group(1, 0, &[b"a"]);
+    raw::install(sim, [raw::header(raw::VERSION, 0, 1), group].concat());
+}
+
+/// Each read past a segment's header that `trace` holds for `purpose`. A frame takes two: its
+/// envelope, then the frame.
+pub(crate) fn frame_reads(trace: &[Event], purpose: Purpose) -> Vec<Call> {
+    let header_end = crate::codec::HEADER_LEN as u64;
+    let reads: Vec<_> = trace
+        .iter()
+        .filter_map(|event| match event {
+            Event::Call(call, _, _) if call.purpose == purpose => {
+                matches!(call.op, Op::Read(position, _) if position >= header_end)
+                    .then_some(call.clone())
+            }
+            _ => None,
+        })
+        .collect();
+    assert!(reads.len() >= 2, "{reads:?}");
+    reads
 }

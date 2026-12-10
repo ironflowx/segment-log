@@ -2,6 +2,14 @@
 
 Each release lists its API breaks with a migration note, its format version bumps and the protocol versions it speaks ([ADR 0064](docs/decisions/0064-the-0-1-compatibility-promise.md)). The crates and the Go client (`clients/go/vX.Y.Z`) share one version.
 
+## Unreleased
+
+### Fixed
+
+- **Open no longer truncates acknowledged groups when a read returns short inside the newest segment** ([issue 221](https://github.com/ironflowx/segment-log/issues/221)). Open's scan took a read that returned fewer bytes than it asked for as the end of the valid frames, even when the file held the bytes. With no close frame and no later group after it, open then truncated the last acknowledged group, and `repair verify` reported it as a torn tail. The check that keeps open from truncating a sealed segment took such a read of the locator or footer as a segment that is not sealed, so open truncated a sealed newest segment at a damaged group. The storage trait lets a read return short only at the end of the file, so open and `repair` now fail with an I/O error and change no file; `LogReader::open` reads through the same scan. The core's own storage never returns such a read; a `Storage` supplied through the `simulation` feature could.
+
+No API break. No format change. The protocol versions are unchanged.
+
 ## 0.3.1 - 2026-12-09
 
 - **Speaks protocol versions:** 2.

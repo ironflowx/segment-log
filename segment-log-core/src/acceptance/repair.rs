@@ -3,7 +3,7 @@
 use super::closing_runs::closing_run_at;
 use super::support::{bounded, fixtures::*, raw};
 use crate::repair::{Apply, Class, Error, Report, apply_with, plan_with, verify_with};
-use crate::storage::{Call, Op, Purpose, Storage, sim::Event, sim::Outcome};
+use crate::storage::{Call, Op, Purpose, Storage, sim::Event, sim::Fault, sim::Outcome};
 use crate::{codec, *};
 use std::path::Path;
 
@@ -244,6 +244,31 @@ fn verify_names_each_class_of_damage() {
         assert_eq!(around[1], (torn_at, "group", false));
         assert_eq!(around[3], (locator_at as u64, "locator", true));
         assert_eq!(around[2].1, "footer");
+    });
+}
+
+/// Given a log whose last acknowledged group is whole on storage, with no close frame after it
+/// When a read of `verify`'s scan returns no bytes, although the file holds the bytes it asked for
+/// Then `verify` fails with an I/O error, and reports no torn tail where open would truncate
+///
+/// Cases: REPAIR-VERIFY-CLEAN
+#[test]
+fn verify_fails_on_a_short_read_inside_the_newest_segment() {
+    bounded(|| {
+        let sim = Sim::new(656);
+        install_unclosed_group(&sim);
+        let (seed, before) = sim.trace();
+        assert!(!verify(&sim).damaged());
+        let after = sim.trace().1;
+        for target in frame_reads(&after[before.len()..], Purpose::Recovery) {
+            let replay = Sim::replay(seed, &before);
+            replay.inject(target.clone(), Fault::Eof);
+            let report = verify_with(&replay, Path::new("/log"), VERSION).map(|r| classes(&r));
+            assert!(
+                matches!(report, Err(Error::Io(_))),
+                "{target:?} gave {report:?}"
+            );
+        }
     });
 }
 

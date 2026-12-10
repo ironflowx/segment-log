@@ -93,3 +93,36 @@ fn failed_open_releases_its_lock_and_can_recover_without_sync_retries() {
         }
     });
 }
+
+/// Given a log whose last acknowledged group is whole on storage, with no close frame after it
+/// When a read of open's scan returns no bytes, although the file holds the bytes it asked for
+/// Then open returns Io and changes no file
+/// And a later open, and another after a power loss, read the acknowledged record
+/// Cases: OPEN-FAULTS, ORACLE-1
+#[test]
+fn a_short_read_inside_the_newest_segment_fails_open_and_truncates_nothing() {
+    bounded(|| {
+        let sim = Sim::new(221);
+        install_unclosed_group(&sim);
+        let (seed, before) = sim.trace();
+        drop(open(&sim));
+        let after = sim.trace().1;
+        for target in frame_reads(&after[before.len()..], Purpose::Recovery) {
+            let replay = Sim::replay(seed, &before);
+            let image = replay.image();
+            replay.inject(target.clone(), Fault::Eof);
+            let opened = try_open(&replay).map(|log| log.watermark());
+            assert!(
+                matches!(opened, Err(OpenError::Io(_))),
+                "{target:?} gave {opened:?}"
+            );
+            assert_eq!(replay.image(), image, "{target:?}");
+            let log = open(&replay);
+            assert_eq!(log.watermark(), 1);
+            assert_eq!(log.read(0, 1).unwrap()[0].payload, b"a");
+            drop(log);
+            replay.crash(Crash::PowerLoss, 0);
+            assert_eq!(open(&replay).watermark(), 1);
+        }
+    });
+}

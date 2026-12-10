@@ -256,6 +256,41 @@ fn a_bad_group_before_a_complete_seal_run_fails_open() {
     });
 }
 
+/// Given a newest segment that ends in a complete seal's closing run, where the last group frame
+/// has a bad checksum
+/// When a read of the locator, or of the footer that it names, returns no bytes, although the file
+/// holds the bytes it asked for
+/// Then open returns Io and changes no file: it does not take the segment for one that is not
+/// sealed, and truncate it at the bad group
+///
+/// Cases: OPEN-FAULTS, ORACLE-6
+#[test]
+fn a_short_read_of_the_locator_or_footer_fails_open_and_truncates_nothing() {
+    use crate::storage::sim::{Event, Fault};
+    bounded(|| {
+        let groups = groups();
+        let mut bytes = [groups.clone(), raw::seal_run(&groups, 1)].concat();
+        let last = 64 + raw::frames(&groups)[0].len();
+        bytes[last + 40] ^= 1;
+        let sim = Sim::new(814);
+        raw::install_segments(&sim, &[(0, bytes)]);
+        let (seed, before) = sim.trace();
+        assert!(matches!(try_open(&sim), Err(OpenError::Corrupt { .. })));
+        let after: Vec<Event> = sim.trace().1;
+        for target in frame_reads(&after[before.len()..], Purpose::Summary) {
+            let replay = Sim::replay(seed, &before);
+            let image = replay.image();
+            replay.inject(target.clone(), Fault::Eof);
+            let opened = try_open(&replay).map(|log| log.watermark());
+            assert!(
+                matches!(opened, Err(OpenError::Io(_))),
+                "{target:?} gave {opened:?}"
+            );
+            assert_eq!(replay.image(), image, "{target:?}");
+        }
+    });
+}
+
 /// Given a segment that ends in a complete seal's closing run and has a successor
 /// When the log opens
 /// Then open fails with `Corrupt` at that segment's footer, because only the final segment of a

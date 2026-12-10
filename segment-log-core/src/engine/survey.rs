@@ -59,6 +59,47 @@ mod read_only {
             let frame = self.read(path, purpose, position, body + 8)?;
             Ok((frame.len() == body + 8).then_some(frame))
         }
+
+        /// As `read`, for bytes that the file holds. A `Read` returns short only at the end of
+        /// the file (api.md), so a short result here is an error.
+        pub(in crate::engine) fn read_exact(
+            &self,
+            path: &Path,
+            purpose: Purpose,
+            position: u64,
+            length: usize,
+        ) -> io::Result<Vec<u8>> {
+            read_exact(self.0, path, purpose, position, length)
+        }
+
+        /// As `frame`, for a read that decides where open or repair may truncate. `limit` is
+        /// within the file, so a read that returns short is an error, never a frame that is not
+        /// valid: open would cut an acknowledged group there. It makes the same storage calls as
+        /// `frame`, which stays as it is for the writer's key lookups.
+        pub(in crate::engine) fn scanned_frame(
+            &self,
+            path: &Path,
+            purpose: Purpose,
+            position: u64,
+            limit: u64,
+        ) -> io::Result<Option<Vec<u8>>> {
+            let envelope = self.read(path, purpose, position, 8)?;
+            let Ok(envelope) = <[u8; 8]>::try_from(envelope) else {
+                // Fewer than 8 bytes before `limit` hold no frame. With 8 there, the read was cut.
+                return match position.checked_add(8) {
+                    Some(end) if end <= limit => Err(io::ErrorKind::UnexpectedEof.into()),
+                    _ => Ok(None),
+                };
+            };
+            let body = u32::from_le_bytes(envelope[..4].try_into().unwrap()) as usize;
+            let length = (body + 8) as u64;
+            if !(codec::BODY_HEADER_LEN..=codec::FRAME_BODY_LIMIT).contains(&body)
+                || position.checked_add(length).is_none_or(|end| end > limit)
+            {
+                return Ok(None);
+            }
+            self.read_exact(path, purpose, position, body + 8).map(Some)
+        }
     }
 }
 
@@ -581,7 +622,8 @@ pub(super) fn scan(
         if position == length && state == RunState::Groups {
             return Ok(end(position, Ending::Groups, last, close, tails, keys));
         }
-        let Some(bytes) = storage.frame(path, Purpose::Recovery, position, length)? else {
+        let scanned = storage.scanned_frame(path, Purpose::Recovery, position, length)?;
+        let Some(bytes) = scanned else {
             return Ok(end(
                 state.stop(position),
                 Ending::Stopped,

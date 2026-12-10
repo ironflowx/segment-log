@@ -145,13 +145,15 @@ pub(super) fn sealed_behind(
     let Some(locator_at) = length.checked_sub(codec::LOCATOR_LEN as u64) else {
         return Ok(false);
     };
-    let bytes = storage.read(path, Purpose::Summary, locator_at, codec::LOCATOR_LEN)?;
+    // A `false` lets open truncate at `at`, so a read that returns short must not give one.
+    let bytes = storage.read_exact(path, Purpose::Summary, locator_at, codec::LOCATOR_LEN)?;
     let Ok(codec::Body::Locator { footer_position }) =
         codec::decode(log_id, &bytes).map(|f| f.body)
     else {
         return Ok(false);
     };
-    let Some(footer) = storage.frame(path, Purpose::Summary, footer_position, locator_at)? else {
+    let footer = storage.scanned_frame(path, Purpose::Summary, footer_position, locator_at)?;
+    let Some(footer) = footer else {
         return Ok(false);
     };
     let Ok(codec::Body::Footer(footer)) = codec::decode(log_id, &footer).map(|f| f.body) else {
