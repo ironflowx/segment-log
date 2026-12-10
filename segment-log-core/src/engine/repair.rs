@@ -53,8 +53,22 @@ pub struct FrameInfo {
     pub valid: bool,
 }
 
+/// One segment file, as `verify` found it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SegmentInfo {
+    pub segment: LogOffset,
+    /// `None` for a header that is not valid.
+    pub format_version: Option<u16>,
+    /// Whether the segment ends in a complete closing run, or `None` when damage keeps `verify`
+    /// from telling.
+    pub sealed: Option<bool>,
+    pub bytes: u64,
+}
+
 #[derive(Debug, Default)]
 pub struct Report {
+    /// Every segment file, oldest first.
+    pub segments: Vec<SegmentInfo>,
     pub findings: Vec<Finding>,
     pub frames: Vec<FrameInfo>,
 }
@@ -79,6 +93,8 @@ impl Report {
 pub enum Error {
     /// Another process holds `LOCK`.
     Locked,
+    /// The directory holds no segment, so it is not a log.
+    NoSegment,
     Io(io::Error),
 }
 
@@ -97,8 +113,12 @@ pub fn verify(dir: impl AsRef<Path>) -> Result<Report, Error> {
     )
 }
 
-/// Takes `LOCK` as a writer does, without waiting. Unlike open, it never creates the directory.
+/// Takes `LOCK` as a writer does, without waiting. Unlike open, it never creates the directory, and
+/// it creates `LOCK` only beside a segment, so that a mistyped path stays as it was (issue 232).
 fn lock(storage: &dyn Storage, dir: &Path) -> Result<Box<dyn Lock>, Error> {
+    if survey::segment_bases(&ReadOnly::new(storage), dir)?.is_empty() {
+        return Err(Error::NoSegment);
+    }
     let path = dir.join("LOCK");
     match call(storage, &path, Purpose::Open, Op::Create) {
         Err(e) if e.kind() != io::ErrorKind::AlreadyExists => return Err(e.into()),
@@ -147,18 +167,34 @@ fn inspect(
     let mut cut = None;
     let mut report = Report::default();
     let mut bases = survey::segment_bases(&reader, dir)?;
+    if bases.is_empty() {
+        return Err(Error::NoSegment);
+    }
+    for &segment in &bases {
+        report.segments.push(SegmentInfo {
+            segment,
+            format_version: None,
+            sealed: None,
+            bytes: reader.length(&segment_path(dir, segment), Purpose::Open)?,
+        });
+    }
     if let Some(&newest) = bases.last()
         && survey::is_torn_header(&reader, dir, newest)?
     {
         let message = "the newest segment holds only a torn header; open removes it";
         report.note(Class::TornTail, newest, 0, message);
+        report.segments.last_mut().unwrap().sealed = Some(false);
         bases.pop();
     }
     let mut headers = vec![];
-    for &base in &bases {
+    for (i, &base) in bases.iter().enumerate() {
         match survey::header(&reader, dir, base, limits.format_version) {
-            Ok(header) => headers.push(header),
+            Ok(header) => {
+                report.segments[i].format_version = Some(header.version);
+                headers.push(header);
+            }
             Err(OpenError::UnsupportedVersion(v)) => {
+                report.segments[i].format_version = Some(v);
                 let message = format!("format version {v} is not one this build reads");
                 report.note(Class::E, base, 0, message);
             }
@@ -233,6 +269,12 @@ fn inspect(
         let end = scan.end;
         let behind = closing::sealed_behind(&reader, &path, &log_id, length, end)?;
         let damage = report.findings.len();
+        report.segments[i].sealed = match scan.ending {
+            Ending::Rolled { .. } | Ending::Sealed(_) => Some(true),
+            // Damage, before what can be a whole closing run or its lookalike in a payload.
+            Ending::Stopped if behind => None,
+            Ending::Groups | Ending::Stopped => Some(false),
+        };
         match (successor, scan.ending) {
             (Some(_), Ending::Rolled { .. }) => (),
             (Some(next), Ending::Groups | Ending::Stopped)

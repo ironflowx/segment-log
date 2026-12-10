@@ -98,6 +98,174 @@ pub(super) fn position_of(segment: &[u8], kind: u8) -> usize {
         .unwrap()
 }
 
+/// Given a directory that holds no segment, with or without other files
+/// When each repair subcommand runs
+/// Then it fails with `NoSegment` and creates no file, not even `LOCK`
+/// And a directory that does not exist still fails with `Io`
+///
+/// Cases: REPAIR-NO-SEGMENT
+#[test]
+fn a_directory_with_no_segment_is_refused_and_left_as_it_was() {
+    bounded(|| {
+        let dir = Path::new("/log");
+        let run = |sim: &Sim| {
+            let apply = Apply {
+                at: (0, 64),
+                drop_acknowledged: false,
+                backup: "repair-1",
+            };
+            let limits = Limits::default();
+            [
+                verify_with(sim, dir, limits).map(drop),
+                plan_with(sim, dir, limits).map(drop),
+                apply_with(sim, dir, limits, apply).map(drop),
+            ]
+        };
+        let sim = Sim::new(232);
+        for result in run(&sim) {
+            assert!(
+                matches!(&result, Err(Error::Io(e)) if e.kind() == std::io::ErrorKind::NotFound),
+                "{result:?}"
+            );
+        }
+        sim.call(Call::new("/log", Purpose::Open, Op::CreateDir))
+            .unwrap();
+        for other in [None, Some("/log/notes.txt")] {
+            if let Some(path) = other {
+                sim.call(Call::new(path, Purpose::Open, Op::Create))
+                    .unwrap();
+            }
+            let before = sim.image();
+            for result in run(&sim) {
+                assert!(matches!(result, Err(Error::NoSegment)), "{result:?}");
+            }
+            assert_eq!(sim.image(), before);
+        }
+    });
+}
+
+/// Given logs of two segments, the older of format version 3 and the newer of the build's version
+/// or of one that it cannot read, where each segment is active, rolled, sealed, torn or damaged
+/// When `verify` runs
+/// Then it lists each segment file with its base offset, format version, whether its closing run
+/// is complete, and its length
+/// And it gives no version for a header that is not valid, and does not say whether a segment is
+/// sealed when a header or damage before the closing run keeps it from telling
+///
+/// Cases: REPAIR-VERIFY-SEGMENTS
+#[test]
+fn verify_lists_every_segment_with_its_version() {
+    bounded(|| {
+        let groups = |version, base| {
+            let group = |base| raw::group(1, base, &[b"a"]);
+            [raw::header(version, base, 1), group(base), group(base + 1)].concat()
+        };
+        // The byte at `at`, or that far from the end, is wrong.
+        let damaged = |mut bytes: Vec<u8>, at: isize| {
+            let end = bytes.len();
+            bytes[(at as usize).min(end.wrapping_add_signed(at))] ^= 1;
+            bytes
+        };
+        let older = || raw::rolled(groups(3, 0), 1);
+        let newer = || groups(VERSION, 2);
+        let sealed = || [newer(), raw::seal_run(&newer(), 1)].concat();
+        let torn_run = || older()[..older().len() - 50].to_vec();
+        let in_group = 64 + 40;
+        let (old, new, later) = (Some(3), Some(VERSION), Some(VERSION + 1));
+        let (yes, no) = (Some(true), Some(false));
+        let cases = [
+            ("active", older(), (old, yes), newer(), (new, no)),
+            ("sealed", older(), (old, yes), sealed(), (new, yes)),
+            (
+                "rolled",
+                older(),
+                (old, yes),
+                raw::rolled(newer(), 1),
+                (new, yes),
+            ),
+            (
+                "torn tail",
+                older(),
+                (old, yes),
+                [newer(), vec![9; 50]].concat(),
+                (new, no),
+            ),
+            (
+                "torn header",
+                older(),
+                (old, yes),
+                newer()[..40].to_vec(),
+                (None, no),
+            ),
+            (
+                "class A",
+                older(),
+                (old, yes),
+                damaged(sealed(), in_group),
+                (new, None),
+            ),
+            (
+                "class F",
+                older(),
+                (old, yes),
+                damaged(newer(), in_group),
+                (new, no),
+            ),
+            (
+                "run not written",
+                groups(3, 0),
+                (old, no),
+                newer(),
+                (new, no),
+            ),
+            ("run torn", torn_run(), (old, no), newer(), (new, no)),
+            (
+                "class B",
+                damaged(older(), in_group),
+                (old, None),
+                newer(),
+                (new, no),
+            ),
+            (
+                "class C",
+                damaged(older(), -8),
+                (old, no),
+                sealed(),
+                (new, yes),
+            ),
+            (
+                "later version",
+                older(),
+                (old, None),
+                raw::header(VERSION + 1, 2, 1),
+                (later, None),
+            ),
+            (
+                "bad header",
+                older(),
+                (old, None),
+                damaged(newer(), 30),
+                (None, None),
+            ),
+        ];
+        for (name, oldest, expected, newest, newest_expected) in cases {
+            let sim = Sim::new(233);
+            let bytes = [oldest.len() as u64, newest.len() as u64];
+            raw::install_segments(&sim, &[(0, oldest), (2, newest)]);
+            let listed: Vec<_> = verify_unchanged(&sim)
+                .segments
+                .iter()
+                .map(|s| (s.segment, (s.format_version, s.sealed), s.bytes))
+                .collect();
+            assert_eq!(
+                listed,
+                [(0, expected, bytes[0]), (2, newest_expected, bytes[1])],
+                "{name}"
+            );
+        }
+    });
+}
+
 /// Given a healthy log of several segments, a sealed log, and a log whose newest segment ends in a
 /// torn tail that open would truncate
 /// When `verify` runs

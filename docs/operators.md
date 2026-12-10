@@ -12,6 +12,18 @@ Start here to deploy, run and repair a log. Each entry links the only source for
 | Repair | [Operator repair](architecture/api.md#operator-repair) | `segment-log-server repair verify` and `truncate`: what each changes, its flags, exit codes and JSON output ([ADR 0065](decisions/0065-the-repair-tool-truncates-only-the-newest-segment.md)). |
 | Upgrades | [ADR 0064](decisions/0064-the-0-1-compatibility-promise.md) | The compatibility promise from 0.1: which format and protocol versions a build keeps, and why an upgrade of the format is one-way. |
 
+## Upgrade and rollback
+
+A build reads every format version from 3 up to its own, and refuses a later one with `UnsupportedVersion` ([ADR 0064](decisions/0064-the-0-1-compatibility-promise.md)). So an upgrade needs no preparation, but once a build with a later format version has opened the log for writing, an older build can refuse it. The [changelog](../CHANGELOG.md) says which releases raise the format version: 0.1 writes version 3, and every release from 0.2 writes version 4.
+
+Before you roll a binary back, check what the new one wrote:
+
+1. Stop the server.
+2. Run `segment-log-server repair verify --dir <path>` from release 0.4.0 or later. It lists each segment with its format version.
+3. If it exits 0 and no version is later than the one that the old binary writes, the old binary can open the log. If a version is later, keep the new binary. No tool rewrites a segment to an older version.
+
+Once the new build has acknowledged a record, a copy from before the upgrade is no way back either: it lacks that record, and a stale copy never replaces the original ([V8](architecture/volume-requirements.md#v8-copies-are-crash-consistent-and-have-one-writable-lineage)).
+
 ## Rules to keep
 
 - **One writer.** One server process serves one log directory, and its `LOCK` keeps a second writer out. Only one kernel may have the volume at a time ([V5](architecture/volume-requirements.md#v5-one-writing-kernel)).

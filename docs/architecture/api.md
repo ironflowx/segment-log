@@ -440,15 +440,17 @@ segment-log-server repair truncate --dir <path> --apply --at <segment>:<position
 ```
 
 - Every subcommand takes `LOCK` without waiting. Neither runs from `SegmentLog::open`.
-- `verify` changes nothing. It reads every segment in full, by its own format version, and reports each finding with its segment, position and class (A–E in ADR 0065, F in ADR 0068).
+- `--dir` must hold at least one segment. A directory with none is a usage error, and the command creates no file there. A directory that does not exist is an I/O error.
+- `verify` changes no segment. It creates `LOCK` if the log has none, as a copy may not. It reads every segment in full, by its own format version, and reports each finding with its segment, position and class (A–E in ADR 0065, F in ADR 0068).
 - `truncate` without `--apply` prints the plan and changes nothing. The plan names the cut as `<segment>:<position>`, its kind (torn tail or lossy), the log offsets it drops and the closing frames it removes. `--apply` needs `--at` equal to the plan's cut. A lossy plan also needs `--drop-acknowledged`, and leaves the log sealed. A class F plan is always lossy. When its seal run would overwrite its last proof and that proof is a close frame, the printed plan names the close frame and the position past the run where `--apply` first copies it, and syncs the copy before the run; the JSON is unchanged. Before any change, `--apply` copies the newest segment into `<dir>/repair-<unix seconds>/`.
+- From 0.4.0 both subcommands also list every segment file, with or without damage.
 - `<segment>` is the segment's base offset in decimal, as in its file name without leading zeros. `<position>` is a byte position in that file.
 
 | Exit code | Meaning |
 | --- | --- |
 | 0 | `verify`: no damage. A torn tail that open would truncate is not damage. `truncate --apply`: done. |
 | 1 | `verify`: damage found. `truncate` without `--apply`: a plan was printed. |
-| 2 | Usage error. |
+| 2 | Usage error, which includes a `--dir` with no segment. |
 | 3 | Refused: no class A or F finding, a class B–E finding, class F damage in the second-newest segment, `--at` that differs from the plan, a lossy plan without `--drop-acknowledged`, a class A seal run that would reach the old footer, a class F seal run that would reach the last acknowledged group frame after the cut when that frame is a group frame, or a class F plan while the second-newest segment lacks its closing run. |
 | 4 | Another process holds `LOCK`. |
 | 5 | I/O error. |
@@ -464,11 +466,12 @@ Text output is for people and can change. `--json` prints one JSON object on std
   "plan":     null | { "cut": "<segment>:<position>", "kind": "torn-tail" | "lossy",
                        "dropped_offsets": null | [u64, u64], "closing_frames_removed": [string],
                        "backup": null | string, "applied": bool },
-  "refusal":  null | string
+  "refusal":  null | string,
+  "segments": [ { "segment": u64, "format_version": null | u16, "sealed": null | bool, "bytes": u64 } ]
 }
 ```
 
-`frames` lists the frames around each finding. `dropped_offsets` is the half-open range of log offsets that a lossy plan drops. `refusal` says why exit code 3 refused, and `plan` can be set beside it. A later schema adds fields without renumbering; a field changes meaning or goes away only with a new `schema` number.
+`frames` lists the frames around each finding. `dropped_offsets` is the half-open range of log offsets that a lossy plan drops. `refusal` says why exit code 3 refused, and `plan` can be set beside it. `segments` (from 0.4.0) lists every segment file, oldest first, as it was before any change that `truncate --apply` made. `format_version` is `null` when the header is not valid. `sealed` says whether the segment ends in a complete closing run, a roll's or a seal's. It is `false` when the run is missing, torn or damaged, and it does not say whether the run was flushed ([ADR 0073](../decisions/0073-open-makes-the-second-newest-segments-closing-run-durable.md)). It is `null` when `verify` cannot tell: a header of the log is not valid, the segment's groups pass a limit, its run differs from its groups, or there is damage before what looks like a complete run. A later schema adds fields without renumbering; a field changes meaning or goes away only with a new `schema` number.
 
 ## Implementation notes
 
