@@ -26,6 +26,9 @@ pub const MALFORMED_KIND: u8 = 0;
 
 const ANSWER_BIT: u8 = 0x80;
 const FRAME_CAP_FLOOR: usize = 64 * 1024;
+/// The frame body limit in format.md, twice the largest `group_byte_cap` that a writer takes. Only
+/// a `--read-only` server can be started with more.
+const FRAME_CAP_CEILING: usize = 16 * 1024 * 1024;
 const APPEND_ENTRY_LEN: usize = 17;
 const READ_ENTRY_LEN: usize = 24;
 
@@ -43,7 +46,9 @@ pub fn negotiate(client: (u16, u16), server: (u16, u16)) -> Option<u16> {
 
 /// The largest message body either side sends or buffers.
 pub fn frame_cap(group_byte_cap: usize) -> usize {
-    group_byte_cap.saturating_mul(2).max(FRAME_CAP_FLOOR)
+    group_byte_cap
+        .saturating_mul(2)
+        .clamp(FRAME_CAP_FLOOR, FRAME_CAP_CEILING)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
