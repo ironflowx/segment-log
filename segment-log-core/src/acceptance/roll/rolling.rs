@@ -1,5 +1,5 @@
 use super::*;
-use crate::acceptance::support::{bounded, oracle};
+use crate::acceptance::support::{bounded, bounded_by, oracle};
 use crate::storage::{Call, Op, Purpose};
 
 fn frame_counts(segment: &[u8]) -> Vec<usize> {
@@ -362,7 +362,8 @@ fn first_roll_time(seed: u64, keys: usize) -> std::time::Duration {
 /// Cases: ROLL-BOUNDED
 #[test]
 fn the_writer_time_in_a_roll_does_not_grow_with_the_keys() {
-    bounded(|| {
+    // Up to 325,000 keys in a debug build: a slow runner passed 10 s (issue 275).
+    bounded_by(std::time::Duration::from_secs(60), || {
         let small = first_roll_time(315, 25_000);
         let slack = std::time::Duration::from_millis(5);
         // A scheduler stall on a shared runner inflates one sample, never all of them, so the
