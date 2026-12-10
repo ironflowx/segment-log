@@ -1,5 +1,6 @@
 //! Public contracts are defined in [api.md](../../docs/architecture/api.md).
-use std::time::Duration;
+use std::{error::Error, fmt, io, time::Duration};
+
 pub type LogOffset = u64;
 pub type Revision = u64;
 pub struct Options {
@@ -101,16 +102,131 @@ pub enum OpenError {
     Gap { segment: LogOffset },
     NotSealed,
     UnsupportedVersion(u16),
-    Io(std::io::Error),
+    Io(io::Error),
 }
 
 #[derive(Debug)]
 pub enum ReadError {
     Corrupt { segment: LogOffset, position: u64 },
-    Io(std::io::Error),
+    Io(io::Error),
 }
 
 #[derive(Debug)]
 pub enum SealError {
     Poisoned,
+}
+
+impl fmt::Display for AppendError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Full => f.write_str("the log's queue or pending byte budget is full"),
+            Self::TooLarge => {
+                f.write_str("the submit is larger than a group or the pending byte budget")
+            }
+            Self::Invalid(reason) => write!(f, "invalid submit: {reason}"),
+            Self::Sealed => f.write_str("the log is sealed"),
+            Self::Poisoned => f.write_str(POISONED),
+        }
+    }
+}
+
+impl fmt::Display for CommitError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Exhausted => {
+                f.write_str("the submit needs more offsets or revisions than are left")
+            }
+            Self::WrongRevision { index, actual } => {
+                write!(f, "record {index} expects another revision: its stream ")?;
+                match actual {
+                    Some(revision) => write!(f, "is at {revision}"),
+                    None => f.write_str("has no records"),
+                }
+            }
+            Self::KeyConflict { index } => write!(
+                f,
+                "record {index} reuses a key with another stream or payload"
+            ),
+            Self::PartialRetry => f.write_str("the submit mixes retried records with other ones"),
+            Self::Indeterminate => {
+                f.write_str("the writer failed, and the submit may or may not be durable")
+            }
+            Self::Poisoned => f.write_str(POISONED),
+        }
+    }
+}
+
+impl fmt::Display for OpenError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Exhausted => f.write_str("the log has no writer epoch left"),
+            Self::Locked => f.write_str("another process or handle holds the log's lock"),
+            Self::InvalidOptions(reason) => write!(f, "invalid options: {reason}"),
+            Self::Corrupt { segment, position } => corrupt(f, *segment, *position),
+            Self::LogIdMismatch { segment } => {
+                write!(f, "segment {segment} has another log's id")
+            }
+            Self::Gap { segment } => {
+                write!(
+                    f,
+                    "segment {segment} does not start where the records before it end"
+                )
+            }
+            Self::NotSealed => f.write_str("the log is not sealed"),
+            Self::UnsupportedVersion(version) => {
+                write!(
+                    f,
+                    "a segment has format version {version}, which this build cannot read"
+                )
+            }
+            Self::Io(_) => f.write_str(IO),
+        }
+    }
+}
+
+impl fmt::Display for ReadError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Corrupt { segment, position } => corrupt(f, *segment, *position),
+            Self::Io(_) => f.write_str(IO),
+        }
+    }
+}
+
+impl fmt::Display for SealError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Poisoned => f.write_str(POISONED),
+        }
+    }
+}
+
+const POISONED: &str = "the writer stopped after a failure; reopen the log";
+// The I/O error itself is the source, so a caller that prints the chain prints it once.
+const IO: &str = "an I/O error";
+
+fn corrupt(f: &mut fmt::Formatter<'_>, segment: LogOffset, position: u64) -> fmt::Result {
+    write!(f, "segment {segment} is corrupt at byte {position}")
+}
+
+impl Error for AppendError {}
+impl Error for CommitError {}
+impl Error for SealError {}
+
+impl Error for OpenError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Io(error) => Some(error),
+            _ => None,
+        }
+    }
+}
+
+impl Error for ReadError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Io(error) => Some(error),
+            _ => None,
+        }
+    }
 }

@@ -27,6 +27,12 @@ pub struct Pending {
     slot: Arc<Slot>,
 }
 
+impl fmt::Debug for Pending {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Pending").finish_non_exhaustive()
+    }
+}
+
 pub(super) fn pair() -> (Reply, Pending) {
     let slot = Arc::new(Slot::default());
     let reply = Reply {

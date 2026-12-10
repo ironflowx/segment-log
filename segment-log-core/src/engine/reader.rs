@@ -6,6 +6,12 @@ pub struct LogReader {
     view: View,
 }
 
+impl fmt::Debug for LogReader {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LogReader").finish_non_exhaustive()
+    }
+}
+
 impl LogReader {
     pub fn open(dir: impl AsRef<Path>) -> Result<Self, OpenError> {
         Self::with_storage(dir.as_ref(), Arc::new(storage::real::Real::default()))

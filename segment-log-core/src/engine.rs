@@ -6,7 +6,7 @@ use crate::{
 };
 use std::{
     collections::BTreeMap,
-    io,
+    fmt, io,
     path::{Path, PathBuf},
     sync::{Arc, Mutex, RwLock, mpsc},
     thread::{self, JoinHandle},
@@ -318,6 +318,12 @@ fn prepare(
         #[cfg(test)]
         rolls,
     })
+}
+
+impl fmt::Debug for SegmentLog {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SegmentLog").finish_non_exhaustive()
+    }
 }
 
 impl SegmentLog {

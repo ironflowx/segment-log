@@ -269,3 +269,79 @@ fn a_newest_segment_of_4_gib_is_corrupt() {
     assert_eq!(file.metadata().unwrap().len(), LENGTH);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// Given each error that the API returns, and each handle
+/// When a caller turns the error into `Box<dyn Error>` or formats the handle with `{:?}`
+/// Then the error has a text, an `Io` one gives its I/O error as its source, and the
+/// handle gives its name with no contents
+/// Cases: API-TRAITS
+#[test]
+fn errors_are_std_errors_and_handles_have_debug() {
+    use std::{error::Error, io};
+    let _deadline = deadline::Deadline::new(Duration::from_secs(10), || {});
+    let io = || io::Error::from(io::ErrorKind::StorageFull);
+    let (segment, position) = (3, 64);
+    let errors: Vec<(Box<dyn Error>, bool)> = vec![
+        (AppendError::Full.into(), false),
+        (AppendError::TooLarge.into(), false),
+        (AppendError::Invalid("empty submit").into(), false),
+        (AppendError::Sealed.into(), false),
+        (AppendError::Poisoned.into(), false),
+        (CommitError::Exhausted.into(), false),
+        (
+            CommitError::WrongRevision {
+                index: 1,
+                actual: Some(4),
+            }
+            .into(),
+            false,
+        ),
+        (
+            CommitError::WrongRevision {
+                index: 1,
+                actual: None,
+            }
+            .into(),
+            false,
+        ),
+        (CommitError::KeyConflict { index: 1 }.into(), false),
+        (CommitError::PartialRetry.into(), false),
+        (CommitError::Indeterminate.into(), false),
+        (CommitError::Poisoned.into(), false),
+        (OpenError::Exhausted.into(), false),
+        (OpenError::Locked.into(), false),
+        (OpenError::InvalidOptions("roll bytes").into(), false),
+        (OpenError::Corrupt { segment, position }.into(), false),
+        (OpenError::LogIdMismatch { segment }.into(), false),
+        (OpenError::Gap { segment }.into(), false),
+        (OpenError::NotSealed.into(), false),
+        (OpenError::UnsupportedVersion(9).into(), false),
+        (OpenError::Io(io()).into(), true),
+        (ReadError::Corrupt { segment, position }.into(), false),
+        (ReadError::Io(io()).into(), true),
+        (SealError::Poisoned.into(), false),
+    ];
+    for (error, has_source) in errors {
+        assert!(!error.to_string().is_empty(), "{error:?}");
+        let source = error.source().map(|e| e.downcast_ref::<io::Error>());
+        let kind = source.map(|e| e.expect("an I/O error").kind());
+        assert_eq!(kind, has_source.then_some(io::ErrorKind::StorageFull));
+    }
+
+    let dir = std::env::temp_dir().join(format!("segment-log-traits-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let log = SegmentLog::open(&dir, Options::default()).unwrap();
+    let refused = SegmentLog::open(&dir, Options::default()).unwrap_err();
+    assert!(matches!(refused, OpenError::Locked));
+    let refused = log.append(Submit { records: vec![] }).unwrap_err();
+    assert!(matches!(refused, AppendError::Invalid(_)));
+    let records = vec![record(0)];
+    let pending = log.append(Submit { records }).unwrap();
+    assert_eq!(format!("{pending:?}"), "Pending { .. }");
+    assert_eq!(format!("{log:?}"), "SegmentLog { .. }");
+    pending.wait().unwrap();
+    log.seal().unwrap();
+    let reader = LogReader::open(&dir).unwrap();
+    assert_eq!(format!("{reader:?}"), "LogReader { .. }");
+    std::fs::remove_dir_all(dir).unwrap();
+}
