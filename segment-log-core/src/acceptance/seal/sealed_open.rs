@@ -256,6 +256,58 @@ fn a_bad_group_before_a_complete_seal_run_fails_open() {
     });
 }
 
+/// Given a newest segment that ends in a complete seal's closing run, where the last group frame
+/// has a bad checksum
+/// When a read of the locator, or of the footer that it names, returns no bytes, although the file
+/// holds the bytes it asked for
+/// Then open returns Io from that read and changes no file: it does not take the segment for one
+/// that is not sealed, and truncate it at the bad group
+///
+/// Cases: OPEN-FAULTS, ORACLE-6
+#[test]
+fn a_short_read_of_the_locator_or_footer_fails_open_and_truncates_nothing() {
+    bounded(|| {
+        let groups = groups();
+        let mut bytes = [groups.clone(), raw::seal_run(&groups, 1)].concat();
+        let last = 64 + raw::frames(&groups)[0].len();
+        bytes[last + 40] ^= 1;
+        let sim = Sim::new(814);
+        raw::install_segments(&sim, &[(0, bytes)]);
+        let (seed, before) = sim.trace();
+        assert!(matches!(try_open(&sim), Err(OpenError::Corrupt { .. })));
+        let after = sim.trace().1;
+        let targets = whole_reads(&after[before.len()..], Purpose::Summary);
+        short_reads_fail_open(seed, &before, &targets, try_open);
+    });
+}
+
+/// Given a second-newest segment that ends in a seal's closing run, which no segment with a
+/// successor may hold, where the last group frame has a bad checksum, and a newest segment that
+/// holds only its header
+/// When a read of that segment's locator, or of the footer that it names, returns no bytes,
+/// although the file holds the bytes it asked for
+/// Then open returns Io from that read and changes no file: it does not take the run for one that
+/// the writer had not yet written, and rebuild it over the bad group
+///
+/// Cases: OPEN-FAULTS
+#[test]
+fn a_short_read_of_the_second_newest_locator_or_footer_fails_open() {
+    bounded(|| {
+        let groups = groups();
+        let mut bytes = [groups.clone(), raw::seal_run(&groups, 1)].concat();
+        let last = 64 + raw::frames(&groups)[0].len();
+        bytes[last + 40] ^= 1;
+        let sim = Sim::new(815);
+        let newest = raw::header(raw::VERSION, 3, 1);
+        raw::install_segments(&sim, &[(0, bytes), (3, newest)]);
+        let (seed, before) = sim.trace();
+        assert!(matches!(try_open(&sim), Err(OpenError::Corrupt { .. })));
+        let after = sim.trace().1;
+        let targets = whole_reads(&after[before.len()..], Purpose::Summary);
+        short_reads_fail_open(seed, &before, &targets, try_open);
+    });
+}
+
 /// Given a segment that ends in a complete seal's closing run and has a successor
 /// When the log opens
 /// Then open fails with `Corrupt` at that segment's footer, because only the final segment of a

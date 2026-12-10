@@ -344,7 +344,7 @@ fn classify(
     let mut at = end;
     while at < length {
         let Some(bytes) = reader.frame(path, Purpose::Recovery, at, length)? else {
-            let raw = reader.read(path, Purpose::Recovery, at, 9)?;
+            let raw = reader.read_exact(path, Purpose::Recovery, at, within(length, at, 9))?;
             return Ok(by_kind(raw.get(8).copied(), at == end, at));
         };
         match codec::decode(log, &bytes) {
@@ -357,6 +357,12 @@ fn classify(
         }
     }
     Ok((Class::C, end, "the closing run does not have a valid shape"))
+}
+
+/// The bytes from `at` to at most `length`, of a file `length` long, for a read that must not
+/// return short.
+fn within(length: u64, at: u64, wanted: usize) -> usize {
+    usize::try_from(length - at).map_or(wanted, |left| left.min(wanted))
 }
 
 fn by_kind(kind: Option<u8>, first: bool, at: u64) -> (Class, u64, &'static str) {
@@ -397,12 +403,13 @@ fn frames_around(
         let at = finding.position;
         let bytes = match reader.frame(&path, Purpose::Recovery, at, length)? {
             Some(bytes) => bytes,
-            None => reader.read(&path, Purpose::Recovery, at, 32)?,
+            None => reader.read_exact(&path, Purpose::Recovery, at, within(length, at, 32))?,
         };
         out.push(info(at, &bytes));
     }
     if let Some(locator_at) = length.checked_sub(codec::LOCATOR_LEN as u64) {
-        let locator = reader.read(&path, Purpose::Recovery, locator_at, codec::LOCATOR_LEN)?;
+        let locator =
+            reader.read_exact(&path, Purpose::Recovery, locator_at, codec::LOCATOR_LEN)?;
         if let Ok(codec::Body::Locator { footer_position }) =
             codec::decode(log, &locator).map(|f| f.body)
             && footer_position > finding.position
@@ -596,7 +603,7 @@ fn planned(
     let reader = ReadOnly::new(storage);
     let path = segment_path(dir, cut.base);
     let locator_at = cut.length - codec::LOCATOR_LEN as u64;
-    let locator = reader.read(&path, Purpose::Repair, locator_at, codec::LOCATOR_LEN)?;
+    let locator = reader.read_exact(&path, Purpose::Repair, locator_at, codec::LOCATOR_LEN)?;
     let Ok(codec::Body::Locator { footer_position }) =
         codec::decode(&cut.log_id, &locator).map(|f| f.body)
     else {
@@ -756,10 +763,7 @@ fn copy_durably(
     let mut at = 0;
     while at < length {
         let len = CHUNK.min(length - at) as usize;
-        let bytes = reader.read(segment, Purpose::Repair, at, len)?;
-        if bytes.len() != len {
-            return Err(io::ErrorKind::UnexpectedEof.into());
-        }
+        let bytes = reader.read_exact(segment, Purpose::Repair, at, len)?;
         call(storage, &copy, Purpose::Repair, Op::Write(at, bytes))?;
         at += len as u64;
     }
