@@ -129,22 +129,24 @@ fn replacing_a_locked_file_does_not_reuse_its_lock() {
 
 fn replacement_read_sequence(s: &dyn Storage, root: &str) {
     call(s, root, Op::CreateDir);
-    let (old, other) = (format!("{root}/a"), format!("{root}/b"));
+    let [old, other, third] = ["a", "b", "c"].map(|name| format!("{root}/{name}"));
     call(s, &old, Op::Create);
     call(s, &old, Op::Append(vec![1, 2, 3]));
-    // Another file takes the write handle, so the reads of the first open it to read.
+    // Two other files take the write handles, so the reads of the first open it to read.
     call(s, &other, Op::Create);
+    call(s, &third, Op::Create);
     assert_eq!(lookup(s, &old, 3), Value::Bytes(vec![1, 2, 3]));
     call(s, &old, Op::Remove);
     call(s, &old, Op::Create);
     call(s, &old, Op::Append(vec![4, 5]));
     call(s, &other, Op::Append(vec![6]));
+    call(s, &third, Op::Append(vec![7]));
     assert_eq!(lookup(s, &old, 3), Value::Bytes(vec![4, 5]));
     assert_eq!(call(s, &old, Op::Open), Value::Length(2));
 }
 
 /// Given a file that a lookup read, then unlinked and recreated at the same path
-/// When a lookup reads the path again after another file took the write handle
+/// When a lookup reads the path again after two other files took the write handles
 /// Then both storage implementations return the replacement's bytes and length
 /// Cases: SIM-CONFORMANCE
 #[test]
@@ -158,6 +160,33 @@ fn a_read_after_a_file_is_replaced_reads_the_replacement() {
         replacement_read_sequence(&Real::default(), root.to_str().unwrap());
         std::fs::remove_dir_all(root).unwrap();
         replacement_read_sequence(&Sim::new(1), "/log");
+    });
+}
+
+/// Given real storage with bytes appended to one file and then to another, neither flushed
+/// When the first file's directory entry goes away and both files are flushed
+/// Then each flush succeeds, because it runs on the handle that wrote the file's bytes
+#[test]
+fn a_real_flush_uses_the_handle_that_wrote_while_another_file_is_written() {
+    bounded(|| {
+        let root =
+            std::env::temp_dir().join(format!("segment-log-write-handles-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir(&root).unwrap();
+        let [sealing, active] = ["a", "b"].map(|name| root.join(name));
+        let real = Real::default();
+        for path in [&sealing, &active] {
+            call(&real, path.to_str().unwrap(), Op::Create);
+        }
+        for path in [&sealing, &active] {
+            call(&real, path.to_str().unwrap(), Op::Append(vec![1, 2, 3]));
+        }
+        // A flush that reopened the path would fail with `NotFound`.
+        std::fs::remove_file(&sealing).unwrap();
+        for path in [&sealing, &active] {
+            call(&real, path.to_str().unwrap(), Op::SyncData);
+        }
+        std::fs::remove_dir_all(root).unwrap();
     });
 }
 

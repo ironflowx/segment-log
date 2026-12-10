@@ -7,22 +7,37 @@ use std::{
 };
 #[derive(Default)]
 pub(crate) struct Real {
-    written: Mutex<Option<(PathBuf, Arc<File>)>>,
+    /// The files opened last to be written, most recent last.
+    written: Mutex<Vec<(PathBuf, Arc<File>)>>,
     /// Read-only handles of the files that lookups read last, most recent last, so that a read
     /// of a sealed segment costs no `open`.
     read: Mutex<Vec<(PathBuf, Arc<File>)>>,
 }
 /// Enough for a reader in each of several segments, and small beside a 32-descriptor limit.
 const READ_HANDLES: usize = 8;
+/// The newest segment, and the one the sealer is writing a closing run to (ADR 0067).
+const WRITE_HANDLES: usize = 2;
+fn kept(handles: &[(PathBuf, Arc<File>)], path: &Path) -> Option<Arc<File>> {
+    let (_, file) = handles.iter().rev().find(|(kept, _)| kept == path)?;
+    Some(file.clone())
+}
+fn keep(handles: &mut Vec<(PathBuf, Arc<File>)>, most: usize, path: PathBuf, file: Arc<File>) {
+    if handles.len() == most {
+        handles.remove(0);
+    }
+    handles.push((path, file));
+}
 impl Real {
-    // Only the file being changed keeps a write handle, and lookups keep at most `READ_HANDLES`
-    // read handles, so open handles do not grow with the segment count. Open's reads keep none:
-    // its threads each hold a handle already, and a log may run under a small descriptor limit.
-    // A failed flush must surface on the handle that wrote the bytes (ADR 0004), and the writer
-    // changes another file only after this one's last flush succeeded. The locks cover only the
-    // handle lookups, so a read never waits for a flush.
-    // Reads are positioned and leave the file cursor alone. Only one thread at a time
-    // moves it: `open` during recovery, then the writer thread.
+    // At most `WRITE_HANDLES` write handles and `READ_HANDLES` read handles are kept, so open
+    // handles do not grow with the segment count. Open's reads keep none: its threads each hold
+    // a handle already, and a log may run under a small descriptor limit.
+    // A failed flush must surface on the handle that wrote the bytes (ADR 0004). At most two
+    // files have unflushed bytes at once: the newest segment, and the segment being sealed. The
+    // handle kept longest makes room for a third file. At a roll it belongs to the segment sealed
+    // before, where the least recently used one could be the segment that the sealer writes next.
+    // The locks cover only the handle lookups, so a read never waits for a flush.
+    // Reads are positioned and leave the file cursor alone. Only one thread at a time moves a
+    // file's cursor: `open` during recovery, then the writer thread or the sealer.
     fn with_written<T>(
         &self,
         path: &Path,
@@ -30,11 +45,11 @@ impl Real {
     ) -> io::Result<T> {
         let file = {
             let mut written = self.written.lock().unwrap();
-            match &*written {
-                Some((cached, file)) if cached == path => file.clone(),
-                _ => {
+            match kept(&written, path) {
+                Some(file) => file,
+                None => {
                     let file = Arc::new(OpenOptions::new().read(true).write(true).open(path)?);
-                    *written = Some((path.to_owned(), file.clone()));
+                    keep(&mut written, WRITE_HANDLES, path.to_owned(), file.clone());
                     file
                 }
             }
@@ -47,11 +62,8 @@ impl Real {
         keep: bool,
         f: impl FnOnce(&File) -> io::Result<T>,
     ) -> io::Result<T> {
-        let cached = match &*self.written.lock().unwrap() {
-            Some((cached, file)) if cached == path => Some(file.clone()),
-            _ => None,
-        };
-        match cached {
+        let written = kept(&self.written.lock().unwrap(), path);
+        match written {
             Some(file) => f(&file),
             None if keep => {
                 let file = self.readable(path)?;
@@ -75,10 +87,7 @@ impl Real {
         // need `Create` to drop the handle too.
         let file = Arc::new(File::open(path)?);
         let mut read = self.read.lock().unwrap();
-        if read.len() == READ_HANDLES {
-            read.remove(0);
-        }
-        read.push((path.to_owned(), file.clone()));
+        keep(&mut read, READ_HANDLES, path.to_owned(), file.clone());
         Ok(file)
     }
 }
@@ -100,7 +109,8 @@ impl Storage for Real {
                     .write(true)
                     .create_new(true)
                     .open(&path)?;
-                *self.written.lock().unwrap() = Some((path, Arc::new(file)));
+                let mut written = self.written.lock().unwrap();
+                keep(&mut written, WRITE_HANDLES, path, Arc::new(file));
             }
             Op::Open => {
                 return self.with_readable(&path, false, |file| {
@@ -137,12 +147,10 @@ impl Storage for Real {
             Op::Truncate(len) => self.with_written(&path, |file| file.set_len(len))?,
             Op::Remove => {
                 fs::remove_file(&path)?;
-                let mut written = self.written.lock().unwrap();
-                if written.as_ref().is_some_and(|(cached, _)| *cached == path) {
-                    *written = None;
+                // A kept handle would go on using the removed file under a reused name.
+                for handles in [&self.written, &self.read] {
+                    handles.lock().unwrap().retain(|(kept, _)| *kept != path);
                 }
-                // A kept handle would go on reading the removed file under a reused name.
-                self.read.lock().unwrap().retain(|(kept, _)| *kept != path);
             }
             Op::List => {
                 let mut names = fs::read_dir(path)?
