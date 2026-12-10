@@ -45,6 +45,7 @@ Use options A and C. The [API](../architecture/api.md#option-validation) defines
 
 ## Consequences
 
+- Amended by [ADR 0078](0078-a-read-can-stop-at-a-byte-limit-and-always-returns-one-record.md): a read with a byte limit keeps these empty results, and returns one record, not none, when the byte limit is 0.
 - [ADR 0046](0046-linger-runs-from-the-first-submits-admission.md) amends this decision: the queued submits of a zero-linger group are those admitted before the writer started to take them. A submit that arrives during the drain starts the next group.
 - Deterministic group tests can queue work behind a held flush without relying on a sleep.
 - `GROUP-FORMATION` and `READ-BOUNDED` no longer depend on unresolved outcomes.

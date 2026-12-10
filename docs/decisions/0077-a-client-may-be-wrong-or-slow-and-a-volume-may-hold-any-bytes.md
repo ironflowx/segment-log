@@ -83,6 +83,7 @@ B beats A because the mistakes it covers are ordinary ones, and C because nobody
 
 ## Consequences
 
+- [ADR 0078](0078-a-read-can-stop-at-a-byte-limit-and-always-returns-one-record.md) decides how to close rule 1's known breach, issue 228: a core read that stops at a byte limit.
 - Rule 1 has one known breach: a `Read` copies more records than its answer can hold ([issue 228](https://github.com/ironflowx/segment-log/issues/228)). The other, issue 224, is fixed.
 - Rule 2's known breaches are fixed: issue 223, and a frame length whose sum overflowed on a read ([#255](https://github.com/ironflowx/segment-log/pull/255)).
 - Amends ADR 0049: the caller that its threat model leaves out can forge what a log says, but must not be able to panic the process that opens it.
