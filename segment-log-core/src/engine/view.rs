@@ -165,13 +165,15 @@ impl SealedSegment {
             && base == next
             && count > 0
             && base.checked_add(u64::from(count)).is_some();
-        let span = GroupSpan {
-            position,
-            length: 8 + body as u32,
-            base,
-            count,
-        };
-        valid.then_some((span, epoch))
+        valid.then(|| {
+            let span = GroupSpan {
+                position,
+                length: 8 + body as u32,
+                base,
+                count,
+            };
+            (span, epoch)
+        })
     }
 
     /// The epoch of a close frame that is all of `prefix`, if it passes its CRC and follows offset

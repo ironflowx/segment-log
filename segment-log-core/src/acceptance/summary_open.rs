@@ -661,6 +661,42 @@ fn damage_after_a_walk_fails_reads_of_its_window_and_keeps_the_table() {
     });
 }
 
+/// Given a closed log whose oldest sealed segment then gets a first frame with the longest length
+/// that its field holds
+/// When the log opens, which reads only that segment's summary, and a record of the frame is read
+/// Then the read fails with `ReadError::Corrupt` at the frame, and a later segment still reads
+///
+/// Cases: READ-BOUNDED
+#[test]
+fn a_frame_length_at_the_top_of_its_range_is_corrupt_and_never_a_panic() {
+    bounded(|| {
+        let sim = Sim::new(223);
+        let (log, expected) = windowed(&sim, 1, None);
+        drop(log);
+        sim.call(Call::new(
+            raw::segment(0),
+            Purpose::Open,
+            Op::Write(64, u32::MAX.to_le_bytes().to_vec()),
+        ))
+        .unwrap();
+        let log = open_with(&sim, windowed_options());
+        let result = log.read(0, 1);
+        assert!(
+            matches!(
+                result,
+                Err(ReadError::Corrupt {
+                    segment: 0,
+                    position: 64
+                })
+            ),
+            "{:?}",
+            result.map(|records| records.len())
+        );
+        let last = expected.len() - 1;
+        assert_records(&log.read(last as u64, 1).unwrap(), &expected[last..]);
+    });
+}
+
 /// A log that rolls after each group of `eight`: one group passes the roll size.
 fn rolling_each_group(sim: &Sim) -> SegmentLog {
     open_with(

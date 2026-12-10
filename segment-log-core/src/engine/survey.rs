@@ -69,7 +69,7 @@ mod read_only {
                 };
             };
             let body = u32::from_le_bytes(envelope[..4].try_into().unwrap()) as usize;
-            let length = (body + 8) as u64;
+            let length = body as u64 + 8;
             if !(codec::BODY_HEADER_LEN..=codec::FRAME_BODY_LIMIT).contains(&body)
                 || position.checked_add(length).is_none_or(|end| end > limit)
             {
@@ -364,7 +364,8 @@ pub(in crate::engine) fn proofs(
         }
         let i = (position - base) as usize;
         let body = u32::from_le_bytes(window[i..i + 4].try_into().unwrap()) as usize;
-        let frame_end = i + codec::ENVELOPE_LEN + body;
+        // `body` is any `u32` here, so the sum saturates where `usize` is 32 bits wide.
+        let frame_end = (i + codec::ENVELOPE_LEN).saturating_add(body);
         // Cheap checks first, so that a CRC runs only for a plausible group frame.
         let frame = &window[i..frame_end.min(window.len())];
         let proof = if (codec::BODY_HEADER_LEN..=codec::FRAME_BODY_LIMIT).contains(&body)
