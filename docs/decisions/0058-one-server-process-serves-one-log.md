@@ -79,7 +79,7 @@ We accept a process per log and two threads per connection, in exchange for a sm
 
 ## Enforcement
 
-`make deps`, which `make check` and so CI's `check` job run, fails when the server has a runtime dependency other than `segment-log-core` and `libc`. `TRANSPORT-RESTART` exercises the stale-socket start and the poison exit.
+`make deps`, which `make check` and so CI's `check` job run, fails when the server has a runtime dependency other than `segment-log-core` and `libc`. `TRANSPORT-RESTART` will exercise the stale-socket start and the poison exit.
 
 ## Revisit if
 

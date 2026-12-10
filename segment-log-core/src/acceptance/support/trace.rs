@@ -7,6 +7,16 @@ use std::{
     os::unix::ffi::{OsStrExt, OsStringExt},
     path::{Path, PathBuf},
 };
+/// Where a failed test saves its storage trace: `SEGMENT_LOG_TRACE_ARTIFACT_DIR`, which CI uploads,
+/// or a directory of the system's temporary one.
+pub(crate) fn directory() -> PathBuf {
+    let dir = std::env::var_os("SEGMENT_LOG_TRACE_ARTIFACT_DIR").map_or_else(
+        || std::env::temp_dir().join("segment-log-traces"),
+        PathBuf::from,
+    );
+    let _ = std::fs::create_dir_all(&dir);
+    dir
+}
 pub(crate) fn number(w: &mut impl Write, n: u64) -> io::Result<()> {
     w.write_all(&n.to_le_bytes())
 }

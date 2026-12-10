@@ -968,6 +968,8 @@ impl Run {
 
 /// Runs one seed. On a failure, prints the seed and saves the trace.
 fn run_seed(seed: u64) -> Vec<String> {
+    // Before the run, so that the log of a run that hangs names its seed.
+    eprintln!("STEPPED-CRASH seed {seed}");
     let trace = Arc::new(Mutex::new(None::<Disk>));
     let shared = trace.clone();
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {

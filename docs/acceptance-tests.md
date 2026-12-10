@@ -114,7 +114,7 @@ select the start and count. Odd seeds use a roll size that every segment with a
 frame has reached, so each of their groups starts a new segment. Every reopen checks
 that recovery left each sealed segment byte for byte as it was (`ORACLE-6`). The named `m1-long-run` scheduled job runs the ignored
 variant on Linux and macOS. It derives its first seed from the run number, so each night runs new seeds,
-and a failure prints the seed that a replay needs. `SEGMENT_LOG_TRACE_REPLAY` loads paired storage and
+and a failure saves the pair that a replay needs. `SEGMENT_LOG_TRACE_REPLAY` loads paired storage and
 caller/reader artifacts without reproducing the original schedule.
 
 The model properties in `acceptance/model.rs` use one caller thread, so a seed
@@ -232,7 +232,7 @@ The [evidence workflow](../.github/workflows/evidence.yml) runs each capture bel
 - `m1-evidence` runs `scripts/m1-evidence-guest.sh` on a GitHub-hosted Linux runner and `scripts/m1-evidence-macos.sh` on macOS, and uploads each output directory. It covers the checks, the syscall trace, both directory-sync results, and the default and paced benchmark runs.
 - `m1-compare` runs `scripts/m1-compare-refs.sh` on a GitHub-hosted Linux runner. It builds two commits and measures them in alternating pairs, closed loop and paced.
 
-The `m3-evidence` capture runs `scripts/m3-evidence.sh` on a GitHub-hosted Linux runner. It traces `real_storage_roll_phases` with `strace`, checks the trace with `scripts/m3-verify-roll-syscalls.py` and uploads both. The script also runs in a Linux container with `strace` installed. CI's Linux `check` job runs it on every commit. When that job fails, its `check-failures-ubuntu-26.04` artifact holds the live trace as `m3-roll-syscalls.trace`, with any saved storage trace of a failed test. After a change to the storage calls, download it into `scripts/fixtures/` to recapture the fixture:
+The `m3-evidence` capture runs `scripts/m3-evidence.sh` on a GitHub-hosted Linux runner. It traces `real_storage_roll_phases` with `strace`, checks the trace with `scripts/m3-verify-roll-syscalls.py` and uploads both. The script also runs in a Linux container with `strace` installed. CI's Linux `check` job runs it on every commit. When that job fails, its `check-failures-ubuntu-26.04` artifact holds the live trace as `m3-roll-syscalls.trace`, if `strace` ran, and the storage traces that failed tests saved. After a change to the storage calls, download it into `scripts/fixtures/` to recapture the fixture:
 
 ```sh
 gh run download RUN_ID --name check-failures-ubuntu-26.04 --dir .audit/check

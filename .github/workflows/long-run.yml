@@ -35,9 +35,7 @@ jobs:
       - run: cargo test -p segment-log-core --lib acceptance::seeded::threaded_seeded_traces_long_run -- --ignored --exact --nocapture
       # A trace failure must not hide the process result, and a drill needs both artifacts.
       - if: ${{ !cancelled() }}
-        run: |
-          mkdir -p "$SEGMENT_LOG_TRACE_ARTIFACT_DIR/process"
-          TMPDIR="$SEGMENT_LOG_TRACE_ARTIFACT_DIR/process" cargo test -p segment-log-core --test process_crash killed_writers_preserve_the_recorded_contract -- --nocapture
+        run: cargo test -p segment-log-core --test process_crash killed_writers_preserve_the_recorded_contract -- --nocapture
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
