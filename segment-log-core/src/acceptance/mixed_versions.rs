@@ -3,6 +3,7 @@
 //! for 0.1 and never writes one.
 use super::support::{bounded, fixtures::*, oracle, raw};
 use crate::engine::{Hooks, Limits};
+use crate::repair::{Class, verify_with};
 use crate::storage::sim::Crash;
 use crate::*;
 use std::{path::Path, sync::Arc};
@@ -244,8 +245,9 @@ fn a_crash_at_each_step_of_the_version_change_keeps_every_record() {
 /// with groups in the middle of the log
 /// When a build at version 4 opens it, with a writer or with `LogReader`
 /// Then open fails with `Corrupt` at the older segment's header and changes no file
+/// And `repair verify` reports class E there, and nothing else
 ///
-/// Cases: FORMAT-MIXED
+/// Cases: FORMAT-MIXED, REPAIR-VERIFY-CLASSES
 #[test]
 fn an_older_version_after_a_newer_one_fails_open() {
     bounded(|| {
@@ -283,4 +285,10 @@ fn check_older_after_newer(segments: &[(u64, Vec<u8>)]) {
     let storage: Arc<dyn crate::storage::Storage> = Arc::new(sim.clone());
     let reader = LogReader::with_limits(Path::new("/log"), storage, Limits::at_version(NEXT));
     assert!(corrupt(reader.map(drop)));
+    let report = verify_with(&sim, Path::new("/log"), Limits::at_version(NEXT)).unwrap();
+    let found = report
+        .findings
+        .iter()
+        .map(|f| (f.class, f.segment, f.position));
+    assert!(found.eq([(Class::E, 2, 0)]), "{:?}", report.findings);
 }

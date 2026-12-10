@@ -216,6 +216,16 @@ fn inspect(
     if report.damaged() {
         return Ok((report, None));
     }
+    // Open refuses such a log before it scans a segment (ADR 0066).
+    for (pair, &base) in headers.windows(2).zip(&bases[1..]) {
+        if pair[1].version < pair[0].version {
+            let message = format!(
+                "format version {} is older than the {} of the segment before it",
+                pair[1].version, pair[0].version
+            );
+            report.note(Class::E, base, 0, message);
+        }
+    }
     let hash = KeyHash::new(log_id.clone());
     let mut kept = Kept {
         limits,
