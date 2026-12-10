@@ -183,3 +183,47 @@ fn a_short_read_of_an_older_segment_fails_open_with_io() {
         short_reads_fail_open(seed, &before, &targets, try_open);
     });
 }
+
+/// Given a log whose older segment a roll sealed, and whose newest segment holds no group
+/// When the read of the older segment's footer and locator, which open writes back in place,
+/// returns one wrong byte, for each byte of that read
+/// Then open fails with Corrupt at that segment's footer and changes no file
+/// And a later open without the fault reads the acknowledged record
+/// Cases: OPEN-FAULTS, ORACLE-1
+#[test]
+fn a_wrong_byte_in_the_footer_that_open_writes_back_fails_open_and_changes_nothing() {
+    bounded(|| {
+        let sim = Sim::new(259);
+        let first = [raw::header(raw::VERSION, 0, 1), raw::group(1, 0, &[b"a"])].concat();
+        let newest = raw::header(raw::VERSION, 1, 1);
+        raw::install_segments(&sim, &[(0, raw::rolled(first, 1)), (1, newest)]);
+        let (seed, before) = sim.trace();
+        drop(open(&sim));
+        let older = raw::segment(0);
+        let (footer_at, bytes) = sim.trace().1[before.len()..]
+            .iter()
+            .find_map(|event| match event {
+                Event::Call(call, _, _) if call.path == Path::new(&older) => match &call.op {
+                    Op::Write(at, bytes) => Some((*at, bytes.len())),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .expect("open writes the footer back");
+        let read = Call::new(&older, Purpose::Recovery, Op::Read(footer_at, bytes));
+        for i in 0..bytes {
+            let replay = Sim::replay(seed, &before);
+            let image = replay.image();
+            replay.inject(read.clone(), Fault::Corrupt(i, 1));
+            let opened = try_open(&replay).map(|log| log.watermark());
+            assert!(
+                matches!(opened, Err(OpenError::Corrupt { segment: 0, position }) if position == footer_at),
+                "byte {i} gave {opened:?}"
+            );
+            assert_eq!(replay.image(), image, "byte {i}");
+            let log = open(&replay);
+            assert_eq!(log.watermark(), 1, "byte {i}");
+            assert_eq!(log.read(0, 1).unwrap()[0].payload, b"a", "byte {i}");
+        }
+    });
+}

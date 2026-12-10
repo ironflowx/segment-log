@@ -138,13 +138,22 @@ pub(super) fn open(
         let Value::Length(length) = call(storage, &path, Purpose::Recovery, Op::Open)? else {
             return Err(io::Error::other("storage did not return a length").into());
         };
-        let tail = usize::try_from(length.saturating_sub(summary.footer_at)).map_err(|_| {
-            OpenError::Corrupt {
-                segment: summary.base,
-                position: summary.footer_at,
-            }
-        })?;
+        let corrupt = || OpenError::Corrupt {
+            segment: summary.base,
+            position: summary.footer_at,
+        };
+        let tail =
+            usize::try_from(length.saturating_sub(summary.footer_at)).map_err(|_| corrupt())?;
         let bytes = read_exact(storage, &path, Purpose::Recovery, summary.footer_at, tail)?;
+        // The survey checked an earlier read of these bytes. A wrong byte in this one would be
+        // written into a sealed segment (I7, issue 259).
+        let (footer, locator) = bytes.split_at(tail.saturating_sub(codec::LOCATOR_LEN));
+        let body = |frame| codec::decode(&found.log_id, frame).map(|frame| frame.body);
+        if !matches!(body(footer), Ok(codec::Body::Footer(_)))
+            || !matches!(body(locator), Ok(codec::Body::Locator { footer_position }) if footer_position == summary.footer_at)
+        {
+            return Err(corrupt());
+        }
         call(
             storage,
             &path,

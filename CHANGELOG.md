@@ -2,6 +2,14 @@
 
 Each release lists its API breaks with a migration note, its format version bumps and the protocol versions it speaks ([ADR 0064](docs/decisions/0064-the-0-1-compatibility-promise.md)). The crates and the Go client (`clients/go/vX.Y.Z`) share one version.
 
+## Unreleased
+
+### Fixed
+
+- **Open no longer writes a wrong byte into the second-newest segment** ([issue 259](https://github.com/ironflowx/segment-log/issues/259)). When the newest segment is not sealed, open reads the footer and locator of the segment before it and writes the same bytes back, to make them durable. It did not check that read. If the read returned a wrong byte once, open wrote that byte into the sealed segment, and every open failed with `Corrupt` after a later roll. No record was lost, but `repair verify` reports such a segment as class C, which `repair truncate` refuses, so it must come back from a copy. Open now fails with `Corrupt` and changes no file when the bytes are not a valid footer and locator.
+
+No API break. No format change. The protocol versions are unchanged.
+
 ## 0.3.2 - 2026-12-10
 
 - **Speaks protocol versions:** 2.
