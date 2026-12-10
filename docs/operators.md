@@ -27,7 +27,11 @@ Once the new build has acknowledged a record, a copy from before the upgrade is 
 ## Rules to keep
 
 - **One writer.** One server process serves one log directory, and its `LOCK` keeps a second writer out. Only one kernel may have the volume at a time ([V5](architecture/volume-requirements.md#v5-one-writing-kernel)).
-- **Restart after exit status 2.** The writer was poisoned by an I/O error. A restart opens the log again, and open recovers it ([ADR 0004](decisions/0004-io-errors-poison-the-writer.md)).
+- **Restart after exit status 2, then read why.** The writer was poisoned ([ADR 0004](decisions/0004-io-errors-poison-the-writer.md)). A restart is always safe: open recovers the log. The server's `stopping:` line on stderr says what else the cause needs ([ADR 0079](decisions/0079-a-poisoned-writer-keeps-its-cause-and-the-server-says-why-it-stops.md)):
+  - *No space left:* free or add space first. Otherwise the next append poisons the writer again.
+  - *Another I/O error:* check the drive and the volume. The error names the kind of call that failed.
+  - *Damage in a segment:* a retried key needed a damaged record. The restart can succeed, and the next retry of that key poisons the writer again. Run `repair verify` first. `repair truncate` changes only the newest segment, so damage in an older one needs a person ([operator repair](architecture/api.md#operator-repair)).
+  - *A thread panicked:* this is a bug. Rust's panic message is on stderr too. Report both.
 - **Plan capacity.** The log deletes no history, and a full volume poisons the writer ([V9](architecture/volume-requirements.md#v9-capacity-and-a-timely-alert), [ADR 0037](decisions/0037-retain-complete-logs-through-current-milestones.md)).
 - **Check the stack before every open.** A stack that differs from its qualified fingerprint has no evidence behind it ([V10](architecture/volume-requirements.md#v10-the-running-stack-matches-the-qualified-fingerprint)).
 - **Guard the socket.** The protocol has no authentication. The socket's mode and directory, or the vsock topology, decide who can append and seal ([ADR 0058](decisions/0058-one-server-process-serves-one-log.md)).

@@ -145,10 +145,8 @@ A beats B because B breaks the known consumer for text that one call can give. D
 
 ## Enforcement
 
-The implementation pull requests add these:
-
 - `POISON-CAUSE`, in the core: a failed group write, group flush, roll, sealer, seal and lookup read, damage found by a lookup, and a writer panic each give the expected cause. The cause is `None` before the failure and after a reopen, and a later failure does not replace it.
-- The Go tests of the poison, seal and signal exits also check the `stopping:` line.
+- `SERVER-STOP-REASON`, in the Go tests: the `stopping:` line of the poison, seal and signal exits, the line for a writer that is poisoned while the server stops, and the line for connections left open at the drain limit. A server whose stderr nobody reads exits with the same status.
 
 No test makes a real device fail. `POISON-CAUSE` checks the OS code with a storage that returns one, and the Go poison test with a real write past the file size limit.
 

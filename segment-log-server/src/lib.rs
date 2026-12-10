@@ -12,9 +12,9 @@ mod vsock;
 
 use log::Log;
 use segment_log_core::{LogReader, SegmentLog};
-use server::Server;
+use server::{Server, Stop};
 use std::fs;
-use std::io;
+use std::io::{self, Write};
 use std::net::Shutdown;
 use std::os::unix::fs::FileTypeExt;
 use std::os::unix::io::{AsRawFd, RawFd};
@@ -84,22 +84,52 @@ pub fn main_with(args: impl Iterator<Item = String>) -> ExitCode {
             let mut signal = 0;
             // SAFETY: the set is initialized and blocked in this thread; sigwait only writes signal.
             unsafe { libc::sigwait(&stop_signals, &mut signal) };
-            server.stop(server::EXIT_STOPPED);
+            let name = match signal {
+                libc::SIGINT => "SIGINT",
+                _ => "SIGTERM",
+            };
+            server.stop(Stop::Signal(name));
         });
     }
     {
         let (server, log) = (Arc::clone(&server), Arc::downgrade(&log));
         thread::spawn(move || accept(incoming, &server, &log, frame_cap));
     }
-    let code = server.wait_for_stop();
-    server.wait_until_idle(DRAIN_LIMIT);
+    let stop = server.wait_for_stop();
+    match stop {
+        Stop::Sealed => say("stopping: the log is sealed"),
+        Stop::Signal(name) => say(&format!("stopping: {name}")),
+        // After a panic, the answer that stops the server can come before the cause is there.
+        Stop::Poisoned => match log.poison_cause() {
+            Some(cause) => say(&format!("stopping: the writer is poisoned: {cause}")),
+            None => say("stopping: the writer is poisoned: unknown cause"),
+        },
+    }
+    let open = server.wait_until_idle(DRAIN_LIMIT);
+    if stop != Stop::Poisoned
+        && let Some(cause) = log.poison_cause()
+    {
+        say(&format!("the writer was poisoned while stopping: {cause}"));
+    }
+    if open > 0 {
+        let limit = DRAIN_LIMIT.as_secs();
+        say(&format!(
+            "{open} connections still open after {limit} s, exiting without them"
+        ));
+    }
     // Dropping the last handle commits what is queued, joins the writer and releases the lock,
     // without sealing (ADR 0058). A connection still open past the drain limit keeps a handle;
     // then the process exit releases the lock.
     if let Ok(log) = Arc::try_unwrap(log) {
         drop(log);
     }
-    ExitCode::from(code)
+    ExitCode::from(stop.code())
+}
+
+/// Prints one line for people to stderr. `eprintln!` panics when nobody reads stderr any more, and
+/// that would change the exit status.
+fn say(line: &str) {
+    let _ = writeln!(io::stderr(), "segment-log-server: {line}");
 }
 
 fn block_stop_signals() -> libc::sigset_t {

@@ -3,8 +3,8 @@
 
 use crate::protocol;
 use segment_log_core::{
-    AppendError, LogOffset, LogReader, Pending, ReadError, Record, SealError, SegmentLog,
-    StreamHead, Submit,
+    AppendError, LogOffset, LogReader, Pending, PoisonCause, ReadError, Record, SealError,
+    SegmentLog, StreamHead, Submit,
 };
 
 pub enum Log {
@@ -41,6 +41,14 @@ impl Log {
         match self {
             Log::Writer(log) => log.watermark(),
             Log::Reader(log) => log.watermark(),
+        }
+    }
+
+    /// A reader has no writer to poison.
+    pub fn poison_cause(&self) -> Option<PoisonCause> {
+        match self {
+            Log::Writer(log) => log.poison_cause(),
+            Log::Reader(_) => None,
         }
     }
 
