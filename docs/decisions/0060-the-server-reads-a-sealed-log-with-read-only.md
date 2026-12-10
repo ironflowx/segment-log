@@ -54,6 +54,7 @@ Option A beat a separate tool because the deployment then needs one binary, one 
 
 ## Consequences
 
+- [Issue 226](https://github.com/ironflowx/segment-log/issues/226): `--group-byte-cap` does have an effect with `--read-only`. It sets `frame_cap` ([protocol.md](../architecture/protocol.md#size-cap)), so the server refuses a value above the group body limit in [format.md](../architecture/format.md#limits), as it does for a writer.
 - Accepted by the owner on 2026-11-17 for the 0.1 release ([issue 133](https://github.com/ironflowx/segment-log/issues/133)).
 - ADR 0058's command line gains `--read-only`. Its exit statuses do not change.
 - protocol.md's Seal section notes the reader's answer. The bytes do not change.
