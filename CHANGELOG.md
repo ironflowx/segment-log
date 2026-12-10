@@ -2,6 +2,14 @@
 
 Each release lists its API breaks with a migration note, its format version bumps and the protocol versions it speaks ([ADR 0064](docs/decisions/0064-the-0-1-compatibility-promise.md)). The crates and the Go client (`clients/go/vX.Y.Z`) share one version.
 
+## Unreleased
+
+### Added
+
+- **The error enums are `std` errors, and the handles have `Debug`** ([issue 230](https://github.com/ironflowx/segment-log/issues/230)). `AppendError`, `CommitError`, `OpenError`, `ReadError` and `SealError` implement `Display` and `std::error::Error`, so `?` turns them into `Box<dyn Error>`. `OpenError::Io` and `ReadError::Io` give the I/O error as `source`. `SegmentLog`, `LogReader` and `Pending` implement `Debug`, so `unwrap_err` compiles on the results that hold them. The text is not API.
+
+No API break. No format change. The protocol versions are unchanged.
+
 ## 0.3.3 - 2026-12-10
 
 - **Speaks protocol versions:** 2.
