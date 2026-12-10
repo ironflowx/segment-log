@@ -34,7 +34,7 @@ const (
 	KindSeal       = 6
 
 	// maxAnswerBody is the format's frame limit (format.md) and a header. It is not FrameCap,
-	// which a Read answer that holds one large record may pass.
+	// which a Read answer that holds one large record may pass (protocol.md, Size cap).
 	maxAnswerBody = 16<<20 + headerLen
 )
 
@@ -102,8 +102,8 @@ type Answer struct {
 	MinVersion, MaxVersion uint16
 }
 
-// Request is one encoded request message, header included. It is nil when a stream id or a key is
-// too long for its length field; sending a nil Request fails, and writes nothing.
+// Request is one encoded request message, header included. Append returns nil when a stream id or a
+// key is too long for its length field; sending a nil Request fails, and writes nothing.
 type Request []byte
 
 var errTooLong = errors.New("request not sent: a stream id or a key is longer than 65,535 bytes")
@@ -147,15 +147,9 @@ func Read(from uint64, max uint32) Request {
 	return message(KindRead, binary.LittleEndian.AppendUint32(body, max))
 }
 
-func Watermark() Request { return message(KindWatermark, nil) }
-func Seal() Request      { return message(KindSeal, nil) }
-
-func StreamHead(stream []byte) Request {
-	if len(stream) > math.MaxUint16 {
-		return nil
-	}
-	return message(KindStreamHead, stream)
-}
+func Watermark() Request               { return message(KindWatermark, nil) }
+func StreamHead(stream []byte) Request { return message(KindStreamHead, stream) }
+func Seal() Request                    { return message(KindSeal, nil) }
 
 // Client is one connection. Send may run ahead of Receive (pipelining); answers arrive in the
 // order of the requests. The server stops reading while the answers it has queued pass FrameCap
@@ -242,7 +236,8 @@ func (c *Client) Do(r Request) (Answer, error) {
 	return c.Receive()
 }
 
-// Receive reads the next answer. A connection closed before it returns ErrUnknown.
+// Receive reads the next answer. A connection closed before it returns ErrUnknown. After any other
+// error the request's outcome is unknown too, and the connection is out of step: close it.
 func (c *Client) Receive() (Answer, error) {
 	var h [headerLen]byte
 	if _, err := io.ReadFull(c.reader, h[:]); err != nil {
@@ -280,7 +275,7 @@ type cursor struct {
 
 // take returns the next n bytes, or nil once the answer is too short.
 func (c *cursor) take(n int) []byte {
-	if c.err != nil || n > len(c.b) {
+	if c.err != nil || uint(n) > uint(len(c.b)) { // a length past 2^31 is a negative int on 32 bits
 		c.err = errors.New("short answer")
 		return nil
 	}
