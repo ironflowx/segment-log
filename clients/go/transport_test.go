@@ -1,7 +1,7 @@
 package segmentlog
 
-// TRANSPORT-UNKNOWN, TRANSPORT-RESTART, SERVER-STOP-REASON and the poison exit (testing.md, ADR 0058). Each one kills
-// or loses a server process, so these run as code, not as conformance data.
+// TRANSPORT-UNKNOWN, TRANSPORT-RESTART, SERVER-STOP-REASON and the poison exit (testing.md,
+// ADR 0058). Each one kills or loses a server process, so these run as code, not as conformance data.
 
 import (
 	"bytes"
@@ -197,16 +197,18 @@ func TestPoisonExit(t *testing.T) {
 	if !errors.As(err, &exit) || exit.ExitCode() != 2 {
 		t.Fatalf("server exit: %v, want status 2", err)
 	}
-	checkStopLines(t, cmd, "stopping: the writer is poisoned: Group: File too large (os error 27)")
+	checkStopLines(t, stderrOf(cmd), "stopping: the writer is poisoned: Group: File too large (os error 27)")
 	d.start(t, "")
 	resolve(t, dial(t, d), submits)
 }
 
-// checkStopLines checks every line that an exited server printed after it listened.
-func checkStopLines(t *testing.T, cmd *exec.Cmd, want ...string) {
+func stderrOf(cmd *exec.Cmd) string { return cmd.Stderr.(*bytes.Buffer).String() }
+
+// checkStopLines checks every line that a server printed after it listened.
+func checkStopLines(t *testing.T, stderr string, want ...string) {
 	t.Helper()
 	const prefix = "segment-log-server: "
-	lines := strings.Split(strings.TrimSpace(cmd.Stderr.(*bytes.Buffer).String()), "\n")[1:]
+	lines := strings.Split(strings.TrimSpace(stderr), "\n")[1:]
 	if got := strings.Join(lines, "\n"); got != prefix+strings.Join(want, "\n"+prefix) {
 		t.Fatalf("the server printed %q, want %q", got, want)
 	}
@@ -250,7 +252,7 @@ func TestSealExit(t *testing.T) {
 	if code := exitStatus(t, cmd); code != 0 {
 		t.Fatalf("exit status %d after a seal, want 0", code)
 	}
-	checkStopLines(t, cmd, "stopping: the log is sealed")
+	checkStopLines(t, stderrOf(cmd), "stopping: the log is sealed")
 	d.start(t, "")
 	c := dial(t, d)
 	if a, _ := c.Do(Append([]NewRecord{keyed("s", "k2", Expected{Revision: 0}, []byte("q"))})); a.Status.String() != "Sealed" {
@@ -282,7 +284,7 @@ func TestSignalStop(t *testing.T) {
 	if code := exitStatus(t, cmd); code != 0 {
 		t.Fatalf("exit status %d after SIGTERM, want 0", code)
 	}
-	checkStopLines(t, cmd, "stopping: SIGTERM")
+	checkStopLines(t, stderrOf(cmd), "stopping: SIGTERM")
 	d.start(t, "")
 	c = dial(t, d)
 	if a, _ := c.Do(Append([]NewRecord{keyed("s", "k2", Expected{Revision: 0}, []byte("q"))})); a.Status != 0 {
@@ -308,44 +310,84 @@ func TestPoisonWhileStopping(t *testing.T) {
 	if code := exitStatus(t, cmd); code != 0 {
 		t.Fatalf("exit status %d after SIGTERM, want 0", code)
 	}
-	checkStopLines(t, cmd, "stopping: SIGTERM",
-		"the writer was poisoned while stopping: Group: File too large (os error 27)")
+	checkStopLines(t, stderrOf(cmd), "stopping: SIGTERM",
+		"the writer is also poisoned: Group: File too large (os error 27)")
 }
 
-// A client that reads no answer holds a stopping server for the drain limit and no longer, and the
-// server says how many connections it left.
+// Clients that read no answer hold a stopping server for the drain limit and no longer. The server
+// gives its reason before that wait, and then says how many connections it left.
 func TestDrainLimit(t *testing.T) {
 	d := newLogDir(t)
-	cmd := d.start(t, "")
-	c := dial(t, d)
+	file := filepath.Join(d.dir, "stderr")
+	cmd := d.start(t, fmt.Sprintf("exec 2>%q", file))
+	printed := func() string {
+		data, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	c, other := dial(t, d), dial(t, d)
 	payload := bytes.Repeat([]byte("x"), 1000*1000)
 	if a, err := c.Do(Append([]NewRecord{keyed("s", "k", empty, payload)})); err != nil || a.Status != 0 {
 		t.Fatalf("append: %v %v", a.Status, err)
 	}
 	for range 4 {
-		if err := c.Send(Read(0, 1)); err != nil {
-			t.Fatal(err)
+		for _, c := range []*Client{c, other} {
+			if err := c.Send(Read(0, 1)); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 	time.Sleep(100 * time.Millisecond)
-	cmd.Process.Signal(syscall.SIGTERM)
+	cmd.Process.Signal(syscall.SIGINT)
+	time.Sleep(time.Second)
+	checkStopLines(t, printed(), "stopping: SIGINT")
 	if code := exitStatus(t, cmd); code != 0 {
-		t.Fatalf("exit status %d after SIGTERM, want 0", code)
+		t.Fatalf("exit status %d after SIGINT, want 0", code)
 	}
-	checkStopLines(t, cmd, "stopping: SIGTERM",
-		"1 connections still open after 5 s, exiting without them")
+	checkStopLines(t, printed(), "stopping: SIGINT",
+		"2 connections still open after 5 s, exiting without them")
 }
 
-// A server whose stderr nobody reads any more still stops with the status of its reason: the pipe's
-// reader ends after the line that says where the server listens.
-func TestStopWithoutAStderrReader(t *testing.T) {
-	d := newLogDir(t)
-	pipe := filepath.Join(d.dir, "stderr")
-	cmd := d.start(t, fmt.Sprintf(`mkfifo %q; head -n 1 <%q >/dev/null & exec 2>%q`, pipe, pipe, pipe))
-	time.Sleep(100 * time.Millisecond)
-	cmd.Process.Signal(syscall.SIGTERM)
-	if code := exitStatus(t, cmd); code != 0 {
-		t.Fatalf("exit status %d after SIGTERM, want 0", code)
+// A server stops with the status of its reason when its stderr takes no line: the reader of the pipe
+// is gone, or it holds the pipe open, full, and does not read.
+func TestStopWhenStderrTakesNoLine(t *testing.T) {
+	for _, full := range []bool{false, true} {
+		t.Run(fmt.Sprintf("full=%v", full), func(t *testing.T) {
+			d := newLogDir(t)
+			pipe := filepath.Join(d.dir, "stderr")
+			if err := syscall.Mkfifo(pipe, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			open := func(mode int) int {
+				fd, err := syscall.Open(pipe, mode|syscall.O_NONBLOCK, 0)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return fd
+			}
+			reader := open(syscall.O_RDONLY)
+			cmd := d.start(t, fmt.Sprintf("exec 2>%q", pipe))
+			if full {
+				defer syscall.Close(reader)
+				writer := open(syscall.O_WRONLY)
+				defer syscall.Close(writer)
+				for {
+					if _, err := syscall.Write(writer, []byte("x")); err == syscall.EAGAIN {
+						break
+					} else if err != nil {
+						t.Fatal(err)
+					}
+				}
+			} else {
+				syscall.Close(reader)
+			}
+			cmd.Process.Signal(syscall.SIGTERM)
+			if code := exitStatus(t, cmd); code != 0 {
+				t.Fatalf("exit status %d after SIGTERM, want 0", code)
+			}
+		})
 	}
 }
 

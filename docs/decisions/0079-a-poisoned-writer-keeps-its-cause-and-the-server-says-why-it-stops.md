@@ -7,7 +7,7 @@ deciders: [Altug Sahin]
 supersedes: null
 superseded_by: null
 tags: [errors, api, server, operator, release-0.4]
-touches: [segment-log-core/src/api.rs, segment-log-core/src/lib.rs, segment-log-core/src/engine.rs, segment-log-core/src/engine/writer.rs, segment-log-core/src/engine/keys.rs, segment-log-core/src/engine/stepped.rs, segment-log-server/src/lib.rs, segment-log-server/src/server.rs, segment-log-server/README.md, clients/go/transport_test.go, docs/architecture/api.md, docs/architecture/testing.md, docs/operators.md, docs/glossary.md, CHANGELOG.md]
+touches: [segment-log-core/src/api.rs, segment-log-core/src/lib.rs, segment-log-core/src/engine.rs, segment-log-core/src/engine/writer.rs, segment-log-core/src/engine/keys.rs, segment-log-core/src/engine/stepped.rs, segment-log-server/src/lib.rs, segment-log-server/src/server.rs, segment-log-server/src/connection.rs, segment-log-server/src/log.rs, segment-log-server/README.md, clients/go/transport_test.go, docs/architecture/api.md, docs/architecture/testing.md, docs/operators.md, docs/glossary.md, CHANGELOG.md]
 enforced_by: test
 ---
 
@@ -115,14 +115,15 @@ stopping: the writer is poisoned: Lookup: unexpected end of file
 stopping: the writer is poisoned: damage in segment 0 at position 4096
 stopping: the writer is poisoned: a thread panicked
 stopping: the writer is poisoned: unknown cause
-the writer was poisoned while stopping: Group: No space left on device (os error 28)
+the writer is also poisoned: Group: No space left on device (os error 28)
 2 connections still open after 5 s, exiting without them
 ```
 
 9. One `stopping:` line, when the stop is decided and before the drain. A supervisor that kills the process during the drain still has the reason. `unknown cause` covers the moment after a panic in rule 5; Rust's own panic message is already on stderr.
-10. If the writer is poisoned after another reason decided the stop, the server prints `the writer was poisoned while stopping` after the drain. The exit status stays the one of the first reason.
+10. If the writer is poisoned although another reason decided the stop, the server prints `the writer is also poisoned` after the drain. The poison can be older than the stop, because a poisoned writer stops the server only through an answer. The exit status stays the one of the first reason.
 11. If the drain limit passes with a connection open, the server prints how many.
-12. The README promises that a stop prints its reason. It does not promise the wording, which is for people. The exit status is the interface for machines. Lines that the server prints today do not change by a byte.
+12. The exit never depends on stderr. A closed stderr loses the lines. A full pipe that nobody reads holds the exit for at most 1 s.
+13. The README promises that a stop prints its reason. It does not promise the wording, which is for people. The exit status is the interface for machines. Lines that the server prints today do not change by a byte.
 
 **Not in this decision.**
 
@@ -139,14 +140,14 @@ A beats B because B breaks the known consumer for text that one call can give. D
 - The cause is stored only when the writer is poisoned, so no cost per request is expected. The key lookup's error type does grow, and the writer classifies every submit, so the core pull request carries an `m1-compare` capture, judged by ADR 0072's rule.
 - A new way to poison the writer must give its cause. The compiler asks for one, because the poison path takes it as an argument.
 - `Purpose` is now part of the default API. Removing or renaming a variant is an API break with or without the `simulation` feature.
-- operators.md replaces "Restart after exit status 2" with what each cause needs. A restart is always safe. No space needs space first, or an append poisons the writer again. Damage needs `repair verify` first, and a person when the segment is not the newest, because `repair truncate` does not change an older one ([ADR 0065](0065-the-repair-tool-truncates-only-the-newest-segment.md)).
+- operators.md replaces "Restart after exit status 2" with what each cause needs. A restart is always safe: open recovers the log or refuses it. No space needs space first, or an append poisons the writer again. Damage needs `repair verify` first, and a person when the segment is not the newest, because `repair truncate` does not change an older one ([ADR 0065](0065-the-repair-tool-truncates-only-the-newest-segment.md)).
 - The glossary gains *poison cause*.
 - The change is additive and ships in 0.4.0. The core and the server change in separate pull requests.
 
 ## Enforcement
 
 - `POISON-CAUSE`, in the core: a failed group write, group flush, roll, sealer, seal and lookup read, damage found by a lookup, and a writer panic each give the expected cause. The cause is `None` before the failure and after a reopen, and a later failure does not replace it.
-- `SERVER-STOP-REASON`, in the Go tests: the `stopping:` line of the poison, seal and signal exits, the line for a writer that is poisoned while the server stops, and the line for connections left open at the drain limit. A server whose stderr nobody reads exits with the same status.
+- `SERVER-STOP-REASON`, in the Go tests: the `stopping:` line of the poison, seal and signal exits, the line for a writer that is poisoned while the server stops, and the line for connections left open at the drain limit. The `stopping:` line is there before the drain ends. A server whose stderr is closed or full exits with the same status.
 
 No test makes a real device fail. `POISON-CAUSE` checks the OS code with a storage that returns one, and the Go poison test with a real write past the file size limit.
 

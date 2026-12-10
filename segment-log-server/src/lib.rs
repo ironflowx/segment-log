@@ -21,9 +21,12 @@ use std::os::unix::io::{AsRawFd, RawFd};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
 use std::process::ExitCode;
-use std::sync::{Arc, Weak};
+use std::sync::{Arc, Weak, mpsc};
 use std::thread;
 use std::time::Duration;
+
+/// How long the exit waits for a stderr that takes no more bytes.
+const PRINT_LIMIT: Duration = Duration::from_secs(1);
 
 /// Exit status when the log does not open or a flag is invalid (ADR 0058).
 const EXIT_START: u8 = 1;
@@ -95,6 +98,20 @@ pub fn main_with(args: impl Iterator<Item = String>) -> ExitCode {
         let (server, log) = (Arc::clone(&server), Arc::downgrade(&log));
         thread::spawn(move || accept(incoming, &server, &log, frame_cap));
     }
+    // The stop's lines print on their own thread, because a full pipe that nobody reads blocks the
+    // write, and the exit must not wait for it.
+    let (lines, to_print) = mpsc::channel::<String>();
+    let (printing, printed) = mpsc::channel::<()>();
+    thread::spawn(move || {
+        for line in to_print {
+            // Not eprintln!: it panics on a pipe whose reader is gone.
+            let _ = writeln!(io::stderr(), "segment-log-server: {line}");
+        }
+        drop(printing);
+    });
+    let say = |line: &str| {
+        let _ = lines.send(line.into());
+    };
     let stop = server.wait_for_stop();
     match stop {
         Stop::Sealed => say("stopping: the log is sealed"),
@@ -109,7 +126,7 @@ pub fn main_with(args: impl Iterator<Item = String>) -> ExitCode {
     if stop != Stop::Poisoned
         && let Some(cause) = log.poison_cause()
     {
-        say(&format!("the writer was poisoned while stopping: {cause}"));
+        say(&format!("the writer is also poisoned: {cause}"));
     }
     if open > 0 {
         let limit = DRAIN_LIMIT.as_secs();
@@ -123,13 +140,10 @@ pub fn main_with(args: impl Iterator<Item = String>) -> ExitCode {
     if let Ok(log) = Arc::try_unwrap(log) {
         drop(log);
     }
+    // Returns when the thread has printed every line and ends.
+    drop(lines);
+    let _ = printed.recv_timeout(PRINT_LIMIT);
     ExitCode::from(stop.code())
-}
-
-/// Prints one line for people to stderr. `eprintln!` panics when nobody reads stderr any more, and
-/// that would change the exit status.
-fn say(line: &str) {
-    let _ = writeln!(io::stderr(), "segment-log-server: {line}");
 }
 
 fn block_stop_signals() -> libc::sigset_t {
