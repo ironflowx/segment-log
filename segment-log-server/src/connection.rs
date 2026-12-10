@@ -3,7 +3,7 @@
 
 use crate::log::Log;
 use crate::protocol::{self, Admit, Answer, HEADER_LEN, Request, Status};
-use crate::server::{EXIT_POISONED, EXIT_STOPPED, Slot};
+use crate::server::{Slot, Stop};
 use segment_log_core::{CommitError, Committed, Pending};
 use std::io::{self, BufReader, Read, Write};
 use std::sync::mpsc::{Receiver, SendError, SyncSender, sync_channel};
@@ -195,7 +195,7 @@ fn append_answer(result: Result<Committed, CommitError>, slot: &Slot) -> Vec<u8>
         Err(error) => {
             let status = Status::from(error);
             if poisoned(&status) {
-                slot.server.stop(EXIT_POISONED);
+                slot.server.stop(Stop::Poisoned);
             }
             failed(protocol::APPEND, status)
         }
@@ -276,7 +276,7 @@ fn read_requests(mut stream: impl Read, log: &Log, frame_cap: usize, jobs: &Jobs
                     Err(error) => {
                         let status = Status::from(error);
                         if poisoned(&status) {
-                            slot.server.stop(EXIT_POISONED);
+                            slot.server.stop(Stop::Poisoned);
                         }
                         Job::Ready(failed(protocol::APPEND, status))
                     }
@@ -305,12 +305,12 @@ fn read_requests(mut stream: impl Read, log: &Log, frame_cap: usize, jobs: &Jobs
                     // A sealed log takes no appends, so a writer's work is done (ADR 0058).
                     // The answer still goes out: stopping ends reads, not the queued answers.
                     if stop {
-                        slot.server.stop(EXIT_STOPPED);
+                        slot.server.stop(Stop::Sealed);
                     }
                     protocol::encode_answer(protocol::SEAL, &Answer::Seal)
                 }
                 Err(error) => {
-                    slot.server.stop(EXIT_POISONED);
+                    slot.server.stop(Stop::Poisoned);
                     failed(protocol::SEAL, error.into())
                 }
             }),

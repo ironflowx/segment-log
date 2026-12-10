@@ -1,7 +1,7 @@
 package segmentlog
 
-// TRANSPORT-UNKNOWN, TRANSPORT-RESTART and the poison exit (testing.md, ADR 0058). Each one kills
-// or loses a server process, so these run as code, not as conformance data.
+// TRANSPORT-UNKNOWN, TRANSPORT-RESTART, SERVER-STOP-REASON and the poison exit (testing.md,
+// ADR 0058). Each one kills or loses a server process, so these run as code, not as conformance data.
 
 import (
 	"bytes"
@@ -9,8 +9,10 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"sync"
 	"syscall"
 	"testing"
@@ -195,8 +197,21 @@ func TestPoisonExit(t *testing.T) {
 	if !errors.As(err, &exit) || exit.ExitCode() != 2 {
 		t.Fatalf("server exit: %v, want status 2", err)
 	}
+	checkStopLines(t, stderrOf(cmd), "stopping: the writer is poisoned: Group: File too large (os error 27)")
 	d.start(t, "")
 	resolve(t, dial(t, d), submits)
+}
+
+func stderrOf(cmd *exec.Cmd) string { return cmd.Stderr.(*bytes.Buffer).String() }
+
+// checkStopLines checks every line that a server printed after it listened.
+func checkStopLines(t *testing.T, stderr string, want ...string) {
+	t.Helper()
+	const prefix = "segment-log-server: "
+	lines := strings.Split(strings.TrimSpace(stderr), "\n")[1:]
+	if got := strings.Join(lines, "\n"); got != prefix+strings.Join(want, "\n"+prefix) {
+		t.Fatalf("the server printed %q, want %q", got, want)
+	}
 }
 
 func exitStatus(t *testing.T, cmd *exec.Cmd) int {
@@ -237,6 +252,7 @@ func TestSealExit(t *testing.T) {
 	if code := exitStatus(t, cmd); code != 0 {
 		t.Fatalf("exit status %d after a seal, want 0", code)
 	}
+	checkStopLines(t, stderrOf(cmd), "stopping: the log is sealed")
 	d.start(t, "")
 	c := dial(t, d)
 	if a, _ := c.Do(Append([]NewRecord{keyed("s", "k2", Expected{Revision: 0}, []byte("q"))})); a.Status.String() != "Sealed" {
@@ -268,10 +284,110 @@ func TestSignalStop(t *testing.T) {
 	if code := exitStatus(t, cmd); code != 0 {
 		t.Fatalf("exit status %d after SIGTERM, want 0", code)
 	}
+	checkStopLines(t, stderrOf(cmd), "stopping: SIGTERM")
 	d.start(t, "")
 	c = dial(t, d)
 	if a, _ := c.Do(Append([]NewRecord{keyed("s", "k2", Expected{Revision: 0}, []byte("q"))})); a.Status != 0 {
 		t.Fatalf("append after a restart from SIGTERM: %v, want Ok, so the log was not sealed", a.Status)
+	}
+}
+
+// The append that a stopping server still answers poisons the writer. The signal decided the stop, so
+// the exit status stays 0, and a second line gives the failure.
+func TestPoisonWhileStopping(t *testing.T) {
+	d := newLogDir(t)
+	cmd := d.start(t, `ulimit -f 16; trap "" XFSZ`, "--linger-us", "500000")
+	c := dial(t, d)
+	payload := bytes.Repeat([]byte("x"), 64*1024)
+	if err := c.Send(Append([]NewRecord{keyed("s", "k", empty, payload)})); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(100 * time.Millisecond)
+	cmd.Process.Signal(syscall.SIGTERM)
+	if a, err := c.Receive(); err != nil || a.Status.String() != "Indeterminate" {
+		t.Fatalf("the append read before SIGTERM: %v %v, want Indeterminate", a.Status, err)
+	}
+	if code := exitStatus(t, cmd); code != 0 {
+		t.Fatalf("exit status %d after SIGTERM, want 0", code)
+	}
+	checkStopLines(t, stderrOf(cmd), "stopping: SIGTERM",
+		"the writer is also poisoned: Group: File too large (os error 27)")
+}
+
+// Clients that read no answer hold a stopping server for the drain limit and no longer. The server
+// gives its reason before that wait, and then says how many connections it left.
+func TestDrainLimit(t *testing.T) {
+	d := newLogDir(t)
+	file := filepath.Join(d.dir, "stderr")
+	cmd := d.start(t, fmt.Sprintf("exec 2>%q", file))
+	printed := func() string {
+		data, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	c, other := dial(t, d), dial(t, d)
+	payload := bytes.Repeat([]byte("x"), 1000*1000)
+	if a, err := c.Do(Append([]NewRecord{keyed("s", "k", empty, payload)})); err != nil || a.Status != 0 {
+		t.Fatalf("append: %v %v", a.Status, err)
+	}
+	for range 4 {
+		for _, c := range []*Client{c, other} {
+			if err := c.Send(Read(0, 1)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	time.Sleep(100 * time.Millisecond)
+	cmd.Process.Signal(syscall.SIGINT)
+	time.Sleep(time.Second)
+	checkStopLines(t, printed(), "stopping: SIGINT")
+	if code := exitStatus(t, cmd); code != 0 {
+		t.Fatalf("exit status %d after SIGINT, want 0", code)
+	}
+	checkStopLines(t, printed(), "stopping: SIGINT",
+		"2 connections still open after 5 s, exiting without them")
+}
+
+// A server stops with the status of its reason when its stderr takes no line: the reader of the pipe
+// is gone, or it holds the pipe open, full, and does not read.
+func TestStopWhenStderrTakesNoLine(t *testing.T) {
+	for _, full := range []bool{false, true} {
+		t.Run(fmt.Sprintf("full=%v", full), func(t *testing.T) {
+			d := newLogDir(t)
+			pipe := filepath.Join(d.dir, "stderr")
+			if err := syscall.Mkfifo(pipe, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			open := func(mode int) int {
+				fd, err := syscall.Open(pipe, mode|syscall.O_NONBLOCK, 0)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return fd
+			}
+			reader := open(syscall.O_RDONLY)
+			cmd := d.start(t, fmt.Sprintf("exec 2>%q", pipe))
+			if full {
+				defer syscall.Close(reader)
+				writer := open(syscall.O_WRONLY)
+				defer syscall.Close(writer)
+				for {
+					if _, err := syscall.Write(writer, []byte("x")); err == syscall.EAGAIN {
+						break
+					} else if err != nil {
+						t.Fatal(err)
+					}
+				}
+			} else {
+				syscall.Close(reader)
+			}
+			cmd.Process.Signal(syscall.SIGTERM)
+			if code := exitStatus(t, cmd); code != 0 {
+				t.Fatalf("exit status %d after SIGTERM, want 0", code)
+			}
+		})
 	}
 }
 

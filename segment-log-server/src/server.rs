@@ -4,12 +4,25 @@ use std::collections::HashMap;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-/// Exit status after a seal or a stop signal (ADR 0058).
-pub const EXIT_STOPPED: u8 = 0;
+/// Why the server stops.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stop {
+    Sealed,
+    /// A stop signal, by its name.
+    Signal(&'static str),
+    /// The supervisor restarts the server, and the new open recovers the log.
+    Poisoned,
+}
 
-/// Exit status after a poisoned writer (ADR 0058). The supervisor restarts the server, and the new
-/// open recovers the log.
-pub const EXIT_POISONED: u8 = 2;
+impl Stop {
+    /// The exit status (ADR 0058).
+    pub fn code(self) -> u8 {
+        match self {
+            Stop::Sealed | Stop::Signal(_) => 0,
+            Stop::Poisoned => 2,
+        }
+    }
+}
 
 type CloseReads = Box<dyn Fn() + Send>;
 
@@ -23,7 +36,7 @@ struct State {
     /// For each open connection, a way to end its reads, so its reader stops taking requests.
     connections: HashMap<u64, CloseReads>,
     next: u64,
-    exit: Option<u8>,
+    stop: Option<Stop>,
 }
 
 impl Server {
@@ -32,7 +45,7 @@ impl Server {
             state: Mutex::new(State {
                 connections: HashMap::new(),
                 next: 0,
-                exit: None,
+                stop: None,
             }),
             changed: Condvar::new(),
             max_connections,
@@ -47,7 +60,7 @@ impl Server {
     /// A slot for a new connection, or `None` when the server is full or stopping.
     pub fn admit(self: &Arc<Self>, close_reads: CloseReads) -> Option<Slot> {
         let mut state = self.lock();
-        if state.exit.is_some() || state.connections.len() >= self.max_connections {
+        if state.stop.is_some() || state.connections.len() >= self.max_connections {
             return None;
         }
         let id = state.next;
@@ -59,35 +72,36 @@ impl Server {
         })
     }
 
-    /// Stops the server with `code`. The first call decides the code. Every connection stops
+    /// Stops the server. The first call decides the reason. Every connection stops
     /// reading requests; its writer still answers the ones already read.
-    pub fn stop(&self, code: u8) {
+    pub fn stop(&self, reason: Stop) {
         let mut state = self.lock();
-        if state.exit.is_none() {
-            state.exit = Some(code);
+        if state.stop.is_none() {
+            state.stop = Some(reason);
             state.connections.values().for_each(|close| close());
             self.changed.notify_all();
         }
     }
 
-    pub fn wait_for_stop(&self) -> u8 {
+    pub fn wait_for_stop(&self) -> Stop {
         let mut state = self.lock();
         loop {
-            if let Some(code) = state.exit {
-                return code;
+            if let Some(reason) = state.stop {
+                return reason;
             }
             state = self.changed.wait(state).unwrap_or_else(|e| e.into_inner());
         }
     }
 
     /// Waits until every connection has finished, or until `limit` passes. The limit exists
-    /// because a client that never reads keeps its writer blocked forever.
-    pub fn wait_until_idle(&self, limit: Duration) {
+    /// because a client that never reads keeps its writer blocked forever. Returns how many
+    /// connections are still open.
+    pub fn wait_until_idle(&self, limit: Duration) -> usize {
         let deadline = Instant::now() + limit;
         let mut state = self.lock();
         while !state.connections.is_empty() {
             let Some(left) = deadline.checked_duration_since(Instant::now()) else {
-                return;
+                break;
             };
             state = self
                 .changed
@@ -95,6 +109,7 @@ impl Server {
                 .unwrap_or_else(|e| e.into_inner())
                 .0;
         }
+        state.connections.len()
     }
 }
 
@@ -124,13 +139,13 @@ mod tests {
         assert!(server.admit(Box::new(|| {})).is_none());
         drop(first);
         let _second = server.admit(Box::new(|| {})).unwrap();
-        server.stop(EXIT_POISONED);
+        server.stop(Stop::Poisoned);
         drop(_second);
         assert!(server.admit(Box::new(|| {})).is_none());
     }
 
     #[test]
-    fn stop_closes_every_connections_reads_once_and_keeps_the_first_code() {
+    fn stop_closes_every_connections_reads_once_and_keeps_the_first_reason() {
         let server = Server::new(4);
         let closed = Arc::new(AtomicUsize::new(0));
         let slots: Vec<Slot> = (0..3)
@@ -143,16 +158,16 @@ mod tests {
                     .unwrap()
             })
             .collect();
-        server.stop(EXIT_POISONED);
-        server.stop(0);
+        server.stop(Stop::Poisoned);
+        server.stop(Stop::Sealed);
         assert_eq!(closed.load(Ordering::SeqCst), 3);
-        assert_eq!(server.wait_for_stop(), EXIT_POISONED);
+        assert_eq!(server.wait_for_stop(), Stop::Poisoned);
         let waiter = {
             let server = Arc::clone(&server);
             std::thread::spawn(move || server.wait_until_idle(Duration::from_secs(10)))
         };
         drop(slots);
-        waiter.join().unwrap();
+        assert_eq!(waiter.join().unwrap(), 0);
     }
 
     #[test]
@@ -160,7 +175,7 @@ mod tests {
         let server = Server::new(1);
         let _slot = server.admit(Box::new(|| {})).unwrap();
         let start = Instant::now();
-        server.wait_until_idle(Duration::from_millis(50));
+        assert_eq!(server.wait_until_idle(Duration::from_millis(50)), 1);
         assert!(start.elapsed() >= Duration::from_millis(50));
     }
 }
