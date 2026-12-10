@@ -162,6 +162,7 @@ We chose a stepped log over the cheaper trace replay of option D because only on
 
 ## Consequences
 
+- Amended by [ADR 0076](0076-a-read-that-returns-short-inside-a-file-fails-open-and-repair.md): a storage that returns a read short inside a file gets an I/O error from open and repair, not a truncation. Every other breach of the contract still gets only the log's CRC checks.
 - Accepted by the owner on merge of its pull request, for 0.3.0 ([issue #206](https://github.com/ironflowx/segment-log/issues/206)).
 - Amends ADR 0039: the storage seam, a clock and a stepped log become public behind the `simulation` feature. The simulator stays private and test-only, and scenarios still reach it through the private constructor. testing.md's "Storage trait" section changes to match.
 - Amends ADR 0046: a request's admission stamp and the linger read the log's clock, not `Instant` directly.
