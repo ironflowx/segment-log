@@ -67,6 +67,16 @@ impl LogReader {
         self.view.read(from, max)
     }
 
+    /// As [`SegmentLog::read_within`].
+    pub fn read_within(
+        &self,
+        from: LogOffset,
+        max: usize,
+        max_bytes: usize,
+    ) -> Result<Vec<Record>, ReadError> {
+        self.view.read_within(from, max, max_bytes)
+    }
+
     pub fn stream_head(&self, stream: &[u8]) -> Option<StreamHead> {
         self.view.stream_head(stream)
     }

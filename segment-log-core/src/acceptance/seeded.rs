@@ -518,7 +518,11 @@ fn oracle_rejects_partial_group_reader_states() {
     }
 }
 
-type Read<'a> = dyn Fn(u64, usize) -> Result<Vec<Record>, ReadError> + 'a;
+type ReadWithin<'a> = dyn Fn(u64, usize, usize) -> Result<Vec<Record>, ReadError> + 'a;
+
+fn field_bytes(r: &Record) -> usize {
+    r.stream.len() + r.key.as_ref().map_or(0, Vec::len) + r.payload.len()
+}
 
 fn same(actual: &[Record], expected: &[Record]) -> bool {
     actual.len() == expected.len()
@@ -572,7 +576,7 @@ fn mixed_history(sim: &Sim, rng: &mut Rng, budget: usize) -> (SegmentLog, Vec<Re
 /// Given seeded logs of many sealed segments whose groups mix one small record, many records and
 /// frames past 64 KiB, and a frame table budget of two tables
 /// When the log that wrote them, then the sealed log, and then a `LogReader` on it, read from
-/// random offsets with random maxima
+/// random offsets with random maxima, and with byte limits at, just under and far from a record's end
 /// Then every read returns the oracle's records
 /// And a failing seed prints its seed and saves its storage trace
 ///
@@ -621,7 +625,7 @@ fn random_reads(sim: &Sim, seed: u64) {
     check(
         &mut rng,
         "writer",
-        &|from, max| log.read(from, max),
+        &|from, max, bytes| log.read_within(from, max, bytes),
         &expected,
     );
     log.seal().unwrap();
@@ -632,26 +636,52 @@ fn random_reads(sim: &Sim, seed: u64) {
     reader.set_frame_table_budget(budget);
     let sealed = super::support::raw::segments(sim).len();
     assert!(sealed >= 10, "{sealed} segments");
-    let views: [(&str, &Read); 2] = [
-        ("SegmentLog", &|from, max| reopened.read(from, max)),
-        ("LogReader", &|from, max| reader.read(from, max)),
+    let views: [(&str, &ReadWithin); 2] = [
+        ("SegmentLog", &|from, max, bytes| {
+            reopened.read_within(from, max, bytes)
+        }),
+        ("LogReader", &|from, max, bytes| {
+            reader.read_within(from, max, bytes)
+        }),
     ];
     for (name, read) in views {
         check(&mut rng, name, read, &expected);
     }
 }
 
-fn check(rng: &mut Rng, name: &str, read: &Read, expected: &[Record]) {
+fn check(rng: &mut Rng, name: &str, read: &ReadWithin, expected: &[Record]) {
     for _ in 0..300 {
         let from = rng.pick(expected.len() + 1) as u64;
         let wide = rng.pick(4) == 0;
         let max = 1 + rng.pick(if wide { 2_000 } else { 64 });
         let want = &expected[(from as usize).min(expected.len())..]
             [..max.min(expected.len() - from as usize)];
-        let got = read(from, max);
+        // `read` is this call with no byte limit.
+        let some = want[..rng.pick(want.len() + 1)]
+            .iter()
+            .map(field_bytes)
+            .sum::<usize>();
+        let max_bytes = match rng.pick(8) {
+            0..=3 => usize::MAX,
+            4 => 0,
+            5 => some,
+            6 => some.saturating_sub(1),
+            _ => rng.pick(200_000),
+        };
+        let mut left = max_bytes;
+        let fit = want
+            .iter()
+            .take_while(|r| {
+                let fits = field_bytes(r) <= left;
+                left = left.saturating_sub(field_bytes(r));
+                fits
+            })
+            .count();
+        let want = &want[..fit.max(want.len().min(1))];
+        let got = read(from, max, max_bytes);
         assert!(
             matches!(&got, Ok(records) if same(records, want)),
-            "view={name} read({from}, {max}) returned {:?} records, expected {}",
+            "view={name} read_within({from}, {max}, {max_bytes}) returned {:?} records, expected {}",
             got.map(|r| r.len()),
             want.len()
         );

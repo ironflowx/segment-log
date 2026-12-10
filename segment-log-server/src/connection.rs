@@ -283,7 +283,7 @@ fn read_requests(mut stream: impl Read, log: &Log, frame_cap: usize, jobs: &Jobs
                 }
             }
             Request::Read { from, max } => {
-                let bytes = match log.read(from, protocol::read_limit(max, frame_cap)) {
+                let bytes = match log.read(from, max, frame_cap) {
                     Ok(records) => {
                         let fit = protocol::fitting_records(&records, frame_cap);
                         protocol::encode_answer(protocol::READ, &Answer::Read(&records[..fit]))
@@ -325,8 +325,9 @@ fn read_requests(mut stream: impl Read, log: &Log, frame_cap: usize, jobs: &Jobs
 mod tests {
     use super::*;
     use crate::server::Server;
-    use segment_log_core::{ExpectedRevision, NewRecord, Options, SegmentLog, Submit};
+    use segment_log_core::{ExpectedRevision, LogReader, NewRecord, Options, SegmentLog, Submit};
     use std::collections::VecDeque;
+    use std::path::PathBuf;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::mpsc::{Sender, channel};
     use std::time::{Duration, Instant};
@@ -393,16 +394,11 @@ mod tests {
     struct Served {
         stream: Stream,
         server: Arc<Server>,
-        dir: std::path::PathBuf,
+        dir: PathBuf,
     }
 
-    /// Opens a log, appends `records` to it, and serves one connection whose client sent
-    /// `input`. The server's writes wait for the sender that comes back.
-    fn serve_log(
-        options: Options,
-        records: Vec<NewRecord>,
-        input: VecDeque<Vec<u8>>,
-    ) -> (Served, Sender<io::Error>) {
+    /// Opens a log in a new directory, and commits each of `submits` to it.
+    fn open_log(options: Options, submits: Vec<Vec<NewRecord>>) -> (SegmentLog, PathBuf) {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let dir = std::env::temp_dir().join(format!(
             "segment-log-connection-{}-{}",
@@ -411,12 +407,20 @@ mod tests {
         ));
         // A directory left by a killed run of a reused process id.
         let _ = std::fs::remove_dir_all(&dir);
-        let frame_cap = protocol::frame_cap(options.group_byte_cap);
         let log = SegmentLog::open(&dir, options).unwrap();
-        for record in records {
-            let records = vec![record];
+        for records in submits {
             log.append(Submit { records }).unwrap().wait().unwrap();
         }
+        (log, dir)
+    }
+
+    /// Serves one connection to a log from [`open_log`], whose client sent `input`. The server's
+    /// writes wait for the sender that comes back.
+    fn serve_log(
+        (log, dir): (SegmentLog, PathBuf),
+        frame_cap: usize,
+        input: VecDeque<Vec<u8>>,
+    ) -> (Served, Sender<io::Error>) {
         let (hold, held) = channel();
         let stream = Stream {
             input: Arc::new(Mutex::new(input)),
@@ -471,7 +475,11 @@ mod tests {
     fn burst(appends: usize) -> Stream {
         let mut input = hello();
         (0..appends).for_each(|place| input.extend(protocol::encode_request(&append(place))));
-        let (served, hold) = serve_log(Options::default(), vec![], [input].into());
+        let (served, hold) = serve_log(
+            open_log(Options::default(), vec![]),
+            protocol::frame_cap(Options::default().group_byte_cap),
+            [input].into(),
+        );
         drop(hold);
         served.finish()
     }
@@ -525,6 +533,71 @@ mod tests {
         assert!(reads <= 100, "{reads} reads for 201 requests");
     }
 
+    /// Four submits of 200 records each, all with the same payload length. The last submit has
+    /// payload bytes of its own.
+    fn submits(payload_len: usize) -> Vec<Vec<NewRecord>> {
+        let record = |place: u16| NewRecord {
+            stream: place.to_le_bytes().to_vec(),
+            expected: ExpectedRevision::Empty,
+            key: None,
+            payload: vec![if place < 600 { 0x5a } else { 0x5b }; payload_len],
+        };
+        let submit = |n: u16| (n * 200..(n + 1) * 200).map(record).collect();
+        (0..4).map(submit).collect()
+    }
+
+    /// Given a log of 800 records of 4 KiB, or of 800 records with no payload
+    /// When a connection asks it for as many records as a client can name
+    /// Then it returns only records whose field bytes fit in one `frame_cap`, and no more records
+    /// than an answer has room for
+    /// And a `--read-only` log returns the same
+    /// Cases: TRANSPORT-READ-BYTES
+    #[test]
+    fn a_read_copies_no_more_than_one_frame_cap_holds() {
+        // At 10,000 bytes the count limit ends the read, long before the records' 2 bytes each do.
+        for (payload, frame_cap, count) in
+            [(4096, 2 << 20, (2 << 20) / 4098), (0, 10_000, 10_000 / 25)]
+        {
+            let (log, dir) = open_log(Options::default(), submits(payload));
+            let writer = Log::Writer(log);
+            let read = |log: &Log| log.read(0, u32::MAX, frame_cap).unwrap().len();
+            assert_eq!(read(&writer), count);
+            writer.seal().unwrap();
+            drop(writer);
+            assert_eq!(read(&Log::Reader(LogReader::open(&dir).unwrap())), count);
+            std::fs::remove_dir_all(dir).unwrap();
+        }
+    }
+
+    /// Given a log of 800 records of 4 KiB, whose last group is damaged
+    /// When a client reads from offset 0, and from the record before that group, and names the largest `max` there is
+    /// Then it gets the records that fill one answer, because the server reads no group far past it
+    /// And a read that needs the damaged group fails
+    /// Cases: TRANSPORT-READ-BYTES
+    #[test]
+    fn a_client_that_names_a_large_max_reads_no_more_than_its_answer() {
+        let options = Options::default();
+        let frame_cap = protocol::frame_cap(options.group_byte_cap);
+        let (log, dir) = open_log(options, submits(4096));
+        let segment = dir.join(format!("{:020}.seg", 0));
+        let mut bytes = std::fs::read(&segment).unwrap();
+        *bytes.iter_mut().rfind(|byte| **byte == 0x5b).unwrap() ^= 1;
+        std::fs::write(&segment, bytes).unwrap();
+        let max = u32::MAX;
+        let read = |from| protocol::encode_request(&Request::Read { from, max });
+        let input = [hello(), read(0), read(599)].into();
+        let (served, hold) = serve_log((log, dir), frame_cap, input);
+        drop(hold);
+        let answers = answers(&served.finish().writes.lock().unwrap().concat());
+        let fit = (frame_cap - 6) / (24 + 4098);
+        let (segment, position) = (0, 0);
+        let corrupt = Status::Corrupt { segment, position };
+        let (whole, damaged) = (&answers[1].1, &answers[2].1);
+        assert_eq!(whole[..2], [0, 0]);
+        assert_eq!(whole[2..6], (fit as u32).to_le_bytes());
+        assert_eq!(damaged[..2], corrupt.code().to_le_bytes());
+    }
+
     /// Requests that the stalled client sends after Hello, each in its own packet.
     const READS: usize = 20;
 
@@ -536,6 +609,7 @@ mod tests {
             group_byte_cap: 64 * 1024,
             ..Options::default()
         };
+        let frame_cap = protocol::frame_cap(options.group_byte_cap);
         let record = |place: u8| NewRecord {
             stream: vec![place],
             expected: ExpectedRevision::Empty,
@@ -547,7 +621,11 @@ mod tests {
             protocol::encode_request(&Request::Read { from, max: 4 })
         };
         let input = [hello()].into_iter().chain((0..READS).map(read)).collect();
-        let (served, hold) = serve_log(options, (0..4).map(record).collect(), input);
+        let (served, hold) = serve_log(
+            open_log(options, (0..4).map(|place| vec![record(place)]).collect()),
+            frame_cap,
+            input,
+        );
         let deadline = Instant::now() + Duration::from_secs(10);
         while !served.stream.queued.waited.load(Ordering::SeqCst) {
             assert!(Instant::now() < deadline, "the reader never waited");

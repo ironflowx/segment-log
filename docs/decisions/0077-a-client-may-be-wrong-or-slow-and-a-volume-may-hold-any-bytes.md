@@ -83,8 +83,7 @@ B beats A because the mistakes it covers are ordinary ones, and C because nobody
 
 ## Consequences
 
-- [ADR 0078](0078-a-read-can-stop-at-a-byte-limit-and-always-returns-one-record.md) decides how to close rule 1's known breach, issue 228: a core read that stops at a byte limit.
-- Rule 1 has one known breach: a `Read` copies more records than its answer can hold ([issue 228](https://github.com/ironflowx/segment-log/issues/228)). The other, issue 224, is fixed.
+- Rule 1's known breaches are fixed: issue 224, and a `Read` that copied more records than its answer can hold ([issue 228](https://github.com/ironflowx/segment-log/issues/228), [ADR 0078](0078-a-read-can-stop-at-a-byte-limit-and-always-returns-one-record.md)).
 - Rule 2's known breaches are fixed: issue 223, and a frame length whose sum overflowed on a read ([#255](https://github.com/ironflowx/segment-log/pull/255)).
 - Amends ADR 0049: the caller that its threat model leaves out can forge what a log says, but must not be able to panic the process that opens it.
 - operators.md gains two rules. The core creates the directory and the segments with default modes, so the operator sets the log directory's mode. A caller that can read the files learns the log id, so the mode must stop readers as well as writers. A volume from a writer that the operator does not trust is opened only in a disposable guest.
@@ -93,7 +92,7 @@ B beats A because the mistakes it covers are ordinary ones, and C because nobody
 
 ## Enforcement
 
-- Rule 1: `TRANSPORT-QUEUED-BYTES` checks the bound on queued answers. Nothing checks the memory of one `Read` until issue 228 is fixed.
+- Rule 1: `TRANSPORT-QUEUED-BYTES` checks the bound on queued answers. `TRANSPORT-READ-BYTES` checks the records that one `Read` copies. No test measures the process's memory.
 - Rule 2: `FUZZ-RECOVERY` fails on a panic when open meets one segment of any bytes after a valid header. `FUZZ-LOG` changes one byte of a log of many segments, and fails on a panic in `repair`'s verify and plan, open, a read or a keyed retry. `RECOVERY-FIXTURES` and `READ-BOUNDED` cover lengths that random bytes do not reach.
 - Nothing fuzzes several forged segments together, or `repair truncate --apply`. CI builds no 32-bit target. A reviewer checks those.
 

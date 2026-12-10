@@ -783,6 +783,14 @@ fn a_reader_that_pages_through_a_group_reads_its_frame_once() {
             2,
             "only the frame a read last stopped inside is held"
         );
+        // A read that a byte limit stops just before a group has read that group's frame, for the
+        // size of its first record.
+        let size =
+            |r: &Record| r.stream.len() + r.key.as_ref().map_or(0, Vec::len) + r.payload.len();
+        let room = expected[..8].iter().map(size).sum::<usize>() + 1;
+        assert_records(&log.read_within(0, 16, room).unwrap(), &expected[..8]);
+        page(8);
+        assert_eq!((lookups(0), lookups(8)), (2, 3));
     });
 }
 

@@ -76,7 +76,7 @@ pub fn read_within(&self, from: LogOffset, max: usize, max_bytes: usize)
     -> Result<Vec<Record>, ReadError>;
 ```
 
-When the code lands, [api.md](../architecture/api.md) becomes the source for this signature.
+[api.md](../architecture/api.md) is the source for this signature.
 
 1. **It returns the longest prefix** of the records that `read(from, max)` returns whose sizes add up to at most `max_bytes`. A record's size is the sum of the lengths of its stream id, its key and its payload. An absent key counts 0.
 2. **It returns at least one record** when `max` is not 0 and `from` is below the watermark, whatever that record's size. So `max_bytes` 0 returns exactly one record.
@@ -102,10 +102,8 @@ B beats A because only the core can see a record's size before it copies the rec
 
 ## Enforcement
 
-None until the implementation lands. It adds these scenarios, each written to fail first:
-
 - `READ-BOUNDED`, in the core: `read_within` returns the longest prefix within the limit, at the limit exactly and one byte under it, across frames and segments; at least one record when the first is larger than the limit and when the limit is 0; no records at the two boundaries of rule 3; and `Corrupt` under rule 5. The seeded check compares it with the oracle.
-- `TRANSPORT-READ-BYTES`, in the server: with records of 4 KiB and `max` of `u32::MAX`, the test counts the records that the core returned for one answer. It is a count, not a timing. ADR 0077's Enforcement then names this case for rule 1.
+- `TRANSPORT-READ-BYTES`, in the server: with records of 4 KiB and `max` of `u32::MAX`, the test counts the records that the core returned for one answer. It is a count, not a timing.
 
 No test measures the process's memory during a `Read`.
 

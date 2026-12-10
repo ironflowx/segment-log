@@ -40,7 +40,7 @@ callers (threads, or a socket server in M6)
 - **Writer thread.** The only thread that writes the active segment. From M4, the sealer writes a rolled segment's closing run ([ADR 0067](../decisions/0067-the-sealer-writes-and-flushes-the-closing-run.md)). The writer owns the tail map and the key map, and it assigns log offsets and revisions. Because one thread does every check, a check is atomic with respect to other appends.
 - **Segments.** Append-only files. The active segment takes new frames. A rolled segment takes only its closing run. Sealed segments never change.
 - **Watermark.** An atomic value that readers load. Only the writer stores it.
-- **Caches.** The tail map, the key map, the sparse frame tables of the sealed segments that reads used most recently, up to the [budget in api.md](api.md#opening-a-directory), the one group frame that a read last stopped inside ([ADR 0074](../decisions/0074-reads-reuse-the-frame-the-run-and-the-handle-they-last-used.md)), and, from M4, the key filters that open loads from sealed segments. The log can rebuild each one from the segments.
+- **Caches.** The tail map, the key map, the sparse frame tables of the sealed segments that reads used most recently, up to the [budget in api.md](api.md#opening-a-directory), the one group frame that a read last stopped inside or just before ([ADR 0074](../decisions/0074-reads-reuse-the-frame-the-run-and-the-handle-they-last-used.md)), and, from M4, the key filters that open loads from sealed segments. The log can rebuild each one from the segments.
 
 ## Storage contract
 

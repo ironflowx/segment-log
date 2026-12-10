@@ -327,10 +327,10 @@ fn a_read_answer_holds_the_longest_prefix_within_the_cap_and_at_least_one_record
     assert_eq!(fitting_records(&[record(1000)], 10), 1);
     assert_eq!(fitting_records(&[], 10), 0);
     let fit = fitting_records(&records, 6 + 2 * entry);
-    assert_eq!(
-        encode_answer(READ, &Answer::Read(&records[..fit])).len(),
-        HEADER_LEN + 6 + 2 * entry
-    );
+    let answer = encode_answer(READ, &Answer::Read(&records[..fit]));
+    assert_eq!(answer.len(), HEADER_LEN + 6 + 2 * entry);
+    // Sized before it is filled, so a large answer never grows by copies.
+    assert_eq!(answer.capacity(), answer.len());
 }
 
 #[test]

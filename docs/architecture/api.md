@@ -59,6 +59,19 @@ impl SegmentLog {
     /// Returns an empty vector if max is zero or from is at or past the watermark.
     pub fn read(&self, from: LogOffset, max: usize) -> Result<Vec<Record>, ReadError>;
 
+    /// As read, but it stops at the last record that keeps the sum of the record sizes within
+    /// max_bytes (ADR 0078). A record's size is the lengths of its stream id, its key and its
+    /// payload. Very small records use more memory than max_bytes: each Record is about 88 bytes
+    /// beside its fields.
+    /// Returns at least one record, whatever its size, unless max is zero or from is at or past
+    /// the watermark. So max_bytes 0 returns exactly one, and an empty result never means that the
+    /// limit was too small.
+    /// A damaged group that it must read fails the call, also when it lies just after the last
+    /// record that fits. A large max copies the newest segment's list of groups from `from`
+    /// to `from + max`, whatever max_bytes is.
+    pub fn read_within(&self, from: LogOffset, max: usize, max_bytes: usize)
+        -> Result<Vec<Record>, ReadError>;
+
     /// The latest durable revision and offset of one stream, from the tail map.
     pub fn stream_head(&self, stream: &[u8]) -> Option<StreamHead>;
 
@@ -88,6 +101,8 @@ impl LogReader {
     pub fn open(dir: impl AsRef<Path>) -> Result<LogReader, OpenError>;
     pub fn watermark(&self) -> LogOffset;
     pub fn read(&self, from: LogOffset, max: usize) -> Result<Vec<Record>, ReadError>;
+    pub fn read_within(&self, from: LogOffset, max: usize, max_bytes: usize)
+        -> Result<Vec<Record>, ReadError>;
     pub fn stream_head(&self, stream: &[u8]) -> Option<StreamHead>;
 }
 
@@ -374,6 +389,8 @@ pub mod simulation {
         pub fn watermark(&self) -> LogOffset;
         pub fn stream_head(&self, stream: &[u8]) -> Option<StreamHead>;
         pub fn read(&self, from: LogOffset, max: usize) -> Result<Vec<Record>, ReadError>;
+        pub fn read_within(&self, from: LogOffset, max: usize, max_bytes: usize)
+            -> Result<Vec<Record>, ReadError>;
         /// Runs one step of a task.
         pub fn step(&mut self, task: Task) -> Step;
         /// Closes admission and marks the log for sealing, and returns at once.

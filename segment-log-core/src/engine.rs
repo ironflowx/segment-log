@@ -504,6 +504,19 @@ impl SegmentLog {
     pub fn read(&self, from: LogOffset, max: usize) -> Result<Vec<Record>, ReadError> {
         self.view.read(from, max)
     }
+
+    /// As [`read`](Self::read), but it stops at the last record that keeps the sum of the record sizes
+    /// within `max_bytes`. A record's size is the lengths of its stream id, its key and its payload.
+    /// It returns at least one record, whatever its size, unless `max` is 0 or `from` is at or past
+    /// the watermark. A damaged group just after the last record that fits can fail the call.
+    pub fn read_within(
+        &self,
+        from: LogOffset,
+        max: usize,
+        max_bytes: usize,
+    ) -> Result<Vec<Record>, ReadError> {
+        self.view.read_within(from, max, max_bytes)
+    }
 }
 impl Admission {
     fn append(&self, submit: Submit) -> Result<Pending, AppendError> {

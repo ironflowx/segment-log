@@ -67,7 +67,7 @@ A visitor or an iterator over borrowed records, so that a `read` copies nothing.
 
 We will build Option B.
 
-**The held frame.** A view holds at most one group frame. "Held" is this ADR's word; a "kept frame" stays what ADR 0069 made it, a frame with an entry in a sparse table. When a `read` takes records from a frame that it read alone, and stops before that frame's last record, the view holds the frame: its bytes, whose CRC the `read` checked, and the byte position of each record in them. A `read` whose next frame is the held one, by segment and position, takes its records from the held bytes. It makes no storage read, checks no CRC, and decodes only the records it returns. Another frame replaces the held one only when a later `read` stops inside that other frame. Nothing else drops it while the view lives.
+**The held frame.** A view holds at most one group frame. "Held" is this ADR's word; a "kept frame" stays what ADR 0069 made it, a frame with an entry in a sparse table. When a `read` takes records from a frame that it read alone, and stops before that frame's last record, the view holds the frame: its bytes, whose CRC the `read` checked, and the byte position of each record in them. The view also holds a frame that a `read_within` read and took no records from, because its first record did not fit in the byte limit ([ADR 0078](0078-a-read-can-stop-at-a-byte-limit-and-always-returns-one-record.md)). A `read` whose next frame is the held one, by segment and position, takes its records from the held bytes. It makes no storage read, checks no CRC, and decodes only the records it returns. Another frame replaces the held one only when a later `read` stops inside that other frame. Nothing else drops it while the view lives.
 
 A frame "read alone" is a kept frame of a sealed segment's table, a frame that runs past its window, or a frame of the newest segment that is not part of a run. A frame that a `read` decodes from a window or a run is not held: its read is at most 64 KiB already. A `read` that takes the held frame as the first frame of a run reads it again with the run.
 
@@ -104,7 +104,7 @@ We chose this because the cost it removes is the one a caller cannot avoid: the 
 
 Scenarios on simulated storage in `segment-log-core/src/acceptance/summary_open.rs`, each written to fail at `c4f6c0e`:
 
-- `a_reader_that_pages_through_a_group_reads_its_frame_once` (`READ-BOUNDED`): pages of 3 through a group of 8 make one lookup read in a sealed segment and one in the newest, and a read of a frame other than the held one reads it again.
+- `a_reader_that_pages_through_a_group_reads_its_frame_once` (`READ-BOUNDED`): pages of 3 through a group of 8 make one lookup read in a sealed segment and one in the newest, a read of a frame other than the held one reads it again, and a read goes on from a frame that a byte limit stopped just before without reading it again.
 - `a_read_of_small_groups_in_the_newest_segment_makes_one_lookup_read` (`READ-BOUNDED`): one-record groups share one lookup read, also for a read that starts and stops between them and across a close frame, and a segment cut inside a group fails the read with `Corrupt` at that group.
 - `a_held_frame_hides_later_damage_until_another_frame_replaces_it` (`READ-BOUNDED`): the damage rule above.
 - `a_held_frame_serves_reads_after_its_segment_rolls` (`READ-BOUNDED`): a roll leaves the frame at its position, so the held frame still serves it.
