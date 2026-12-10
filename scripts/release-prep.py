@@ -48,6 +48,9 @@ def prepare(files, new, today):
     speaks = low if low == high else f"{low} to {high}"
     if out["CHANGELOG.md"].count("\n## Unreleased\n") != 1:
         raise ValueError("CHANGELOG.md: expected one '## Unreleased' section")
+    unreleased = out["CHANGELOG.md"].split("\n## Unreleased\n")[1].split("\n## ")[0]
+    if "\n### API breaks\n" in unreleased and new.split(".")[:2] == old.split(".")[:2]:
+        raise ValueError(f"CHANGELOG.md lists API breaks, and {new} is a patch release (ADR 0064, rule 15)")
     out["CHANGELOG.md"] = out["CHANGELOG.md"].replace(
         "\n## Unreleased\n", f"\n## {new} - {today}\n\n- **Speaks protocol versions:** {speaks}.\n"
     )

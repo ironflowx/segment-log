@@ -4,11 +4,15 @@ Each release lists its API breaks with a migration note, its format version bump
 
 ## Unreleased
 
+### API breaks
+
+- **The `rewrite-control` feature is gone** from `segment-log-core` and `segment-log-server` ([issue 231](https://github.com/ironflowx/segment-log/issues/231)). It was test-only: with it, a writable open writes one wrong byte into the bytes it rewrites, which can be the last acknowledged group after a crash. `--all-features` turned it on, so `cargo install segment-log-server --all-features` built a server that can lose acknowledged records. Do not run such a build of 0.3.3 or earlier. **Migration:** remove the feature from your build. The test build is now `RUSTFLAGS='--cfg segment_log_rewrite_control'`.
+
 ### Added
 
 - **The error enums are `std` errors, and the handles have `Debug`** ([issue 230](https://github.com/ironflowx/segment-log/issues/230)). `AppendError`, `CommitError`, `OpenError`, `ReadError` and `SealError` implement `Display` and `std::error::Error`, so `?` turns them into `Box<dyn Error>`. `OpenError::Io` and `ReadError::Io` give the I/O error as `source`. `SegmentLog`, `LogReader` and `Pending` implement `Debug`, so `unwrap_err` compiles on the results that hold them. The text is not API.
 
-No API break. No format change. The protocol versions are unchanged.
+No format change. The protocol versions are unchanged.
 
 ## 0.3.3 - 2026-12-10
 

@@ -13,7 +13,7 @@
 # M7_HOST_CHECK=0 skips only its host.* keys, for cases that put the volume on a test filesystem.
 # M7_FINGERPRINT reads another fingerprint file, for VOL-DRIFT. M7_ALERT=<bytes> starts the guest's
 # capacity alert (scripts/m7/capacity-alert) below that many free bytes, for VOL-CAPACITY.
-# M7_REWRITE_CONTROL=1 runs the server built with rewrite-control, the V2 control.
+# M7_REWRITE_CONTROL=1 runs the server built with --cfg segment_log_rewrite_control, the V2 control.
 # M7_FENCE=0 skips the flock, only as the VOL-EXCLUSIVE control.
 set -eu
 : "${M7_CACHE:?set M7_CACHE}"
