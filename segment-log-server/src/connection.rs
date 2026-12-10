@@ -32,7 +32,7 @@ impl Job {
 }
 
 /// The answer bytes of one connection that its two threads have queued but not written, or `None`
-/// once the answer thread has gone.
+/// once the answer thread writes no more.
 struct Queued {
     bytes: Mutex<Option<usize>>,
     changed: Condvar,
@@ -77,8 +77,9 @@ impl Jobs {
     }
 
     /// Waits while the queued answers pass `frame_cap`. An answer is at most about one
-    /// `frame_cap`, so a connection queues less than about two.
-    fn wait_for_room(&self, frame_cap: usize) {
+    /// `frame_cap`, so a connection queues less than about two. Returns false when the answer
+    /// thread writes no more.
+    fn wait_for_room(&self, frame_cap: usize) -> bool {
         let full = |bytes: &mut Option<usize>| {
             let full = bytes.is_some_and(|bytes| bytes > frame_cap);
             #[cfg(test)]
@@ -87,7 +88,8 @@ impl Jobs {
                 .fetch_or(full, std::sync::atomic::Ordering::SeqCst);
             full
         };
-        drop(self.queued.changed.wait_while(self.queued.lock(), full));
+        let bytes = self.queued.changed.wait_while(self.queued.lock(), full);
+        bytes.unwrap_or_else(|e| e.into_inner()).is_some()
     }
 }
 
@@ -182,10 +184,18 @@ fn write_answers(mut stream: impl Write, queue: Receiver<Job>, answering: Answer
             batch += len;
         }
         if stream.write_all(&bytes).is_err() {
-            return;
+            break;
         }
         bytes.clear();
         answering.0.update(|queued| Some(queued - batch));
+    }
+    // Nobody gets these answers any more, so the reader stops after the request it has in hand. An
+    // append already queued can still poison the writer, and that must stop the server.
+    drop((answering, bytes));
+    for job in head.into_iter().chain(queue) {
+        if let Job::Append(pending, _) = job {
+            append_answer(pending.wait(), slot);
+        }
     }
 }
 
@@ -217,7 +227,9 @@ fn read_requests(mut stream: impl Read, log: &Log, frame_cap: usize, jobs: &Jobs
     };
     let mut greeted = false;
     loop {
-        jobs.wait_for_room(frame_cap);
+        if !jobs.wait_for_room(frame_cap) {
+            return;
+        }
         let mut header = [0; HEADER_LEN];
         if stream.read_exact(&mut header).is_err() {
             return;
@@ -663,12 +675,47 @@ mod tests {
 
     /// Given a connection whose reader waits for the client to read its answers
     /// When the client leaves, so the write fails
-    /// Then both of the connection's threads finish
+    /// Then both of the connection's threads finish, and the reader takes no further request
     /// Cases: TRANSPORT-QUEUED-BYTES
     #[test]
     fn a_failed_write_releases_a_reader_that_waits_for_queued_bytes() {
         let (served, hold) = stalled();
         hold.send(io::ErrorKind::BrokenPipe.into()).unwrap();
-        served.finish();
+        assert_eq!(served.finish().reads.load(Ordering::SeqCst), 3);
+    }
+
+    /// Given an answer that is ready, and an append behind it whose group is still open
+    /// When the write of the first answer fails
+    /// Then the answer thread still waits for the append's outcome, which can poison the writer
+    /// Cases: TRANSPORT-RESTART
+    #[test]
+    fn a_failed_write_does_not_drop_the_outcome_of_a_waiting_append() {
+        struct Gone;
+        impl Write for Gone {
+            fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+                Err(io::ErrorKind::BrokenPipe.into())
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+        let options = Options {
+            linger: Duration::from_millis(300),
+            ..Options::default()
+        };
+        let (log, dir) = open_log(options, Vec::new());
+        let Request::Append(submit) = append(0) else {
+            unreachable!()
+        };
+        let (jobs, queue) = sync_channel(2);
+        jobs.send(Job::Ready(vec![0])).unwrap();
+        jobs.send(Job::Append(log.append(submit).unwrap(), 0))
+            .unwrap();
+        drop(jobs);
+        let slot = Server::new(1).admit(Box::new(|| {})).unwrap();
+        write_answers(Gone, queue, Answering(Queued::new()), &slot);
+        assert_eq!(log.watermark(), 1);
+        drop(log);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

@@ -214,6 +214,29 @@ func checkStopLines(t *testing.T, stderr string, want ...string) {
 	}
 }
 
+// A client that leaves before its answer does not hide the failure of its append: the server still
+// stops with status 2. The large unread answer fails the server's write while the append waits.
+func TestPoisonAfterTheClientLeft(t *testing.T) {
+	d := newLogDir(t)
+	// The first append fits and the second does not, whether the shell's unit is 512 or 1,024 bytes.
+	cmd := d.start(t, `ulimit -f 1450; trap "" XFSZ`, "--linger-us", "500000")
+	c := dial(t, d)
+	if a, err := c.Do(Append([]NewRecord{keyed("s", "k", empty, bytes.Repeat([]byte("x"), 640*1024))})); err != nil || a.Status != 0 {
+		t.Fatalf("append: %v %v", a.Status, err)
+	}
+	if err := c.Send(Read(0, 1)); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Send(Append([]NewRecord{keyed("s", "k2", Expected{Revision: 0}, bytes.Repeat([]byte("y"), 1000*1024))})); err != nil {
+		t.Fatal(err)
+	}
+	c.Close()
+	if code := exitStatus(t, cmd); code != 2 {
+		t.Fatalf("exit status %d, want 2", code)
+	}
+	checkStopLines(t, stderrOf(cmd), "stopping: the writer is poisoned: Group: File too large (os error 27)")
+}
+
 func exitStatus(t *testing.T, cmd *exec.Cmd) int {
 	t.Helper()
 	done := make(chan error, 1)
@@ -229,6 +252,8 @@ func exitStatus(t *testing.T, cmd *exec.Cmd) int {
 		}
 		return 0
 	case <-time.After(10 * time.Second):
+		cmd.Process.Kill()
+		<-done // A second Wait beside this one, as in start's cleanup, can block forever.
 		t.Fatal("the server did not exit")
 		return -1
 	}

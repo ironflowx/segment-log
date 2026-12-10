@@ -120,7 +120,7 @@ the writer is also poisoned: Group: No space left on device (os error 28)
 ```
 
 9. One `stopping:` line, when the stop is decided and before the drain. A supervisor that kills the process during the drain still has the reason. `unknown cause` covers the moment after a panic in rule 5; Rust's own panic message is already on stderr.
-10. If the writer is poisoned although another reason decided the stop, the server prints `the writer is also poisoned` after the drain. The poison can be older than the stop, because a poisoned writer stops the server only through an answer. The exit status stays the one of the first reason.
+10. If the writer is poisoned although another reason decided the stop, the server prints `the writer is also poisoned` after the drain. The poison can be older than the stop, because a connection stops the server only when it reaches the append's outcome. A client that stays connected and reads no answer delays that, until another append fails. The exit status stays the one of the first reason.
 11. If the drain limit passes with a connection open, the server prints how many.
 12. The exit never depends on stderr. A closed stderr loses the lines. A full pipe that nobody reads holds the exit for at most 1 s.
 13. The README promises that a stop prints its reason. It does not promise the wording, which is for people. The exit status is the interface for machines. Lines that the server prints today do not change by a byte.
