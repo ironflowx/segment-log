@@ -55,7 +55,11 @@ fn stop(child: &mut Option<Child>) {
 
 impl Scenario {
     fn new(mode: &str, seed: u64) -> Self {
-        let root = std::env::temp_dir().join(format!(
+        let parent = std::env::var_os("SEGMENT_LOG_TRACE_ARTIFACT_DIR")
+            .map_or_else(std::env::temp_dir, |dir| {
+                std::path::PathBuf::from(dir).join("process")
+            });
+        let root = parent.join(format!(
             "segment-log-slice8-{}-{mode}-{seed}",
             std::process::id()
         ));
@@ -70,6 +74,7 @@ impl Scenario {
             stop(&mut owned.lock().unwrap_or_else(|e| e.into_inner()));
             eprintln!("scenario watchdog: {message}");
         });
+        fs::create_dir_all(parent).unwrap();
         fs::create_dir(&root).unwrap();
         eprintln!("{initial}");
         Self {

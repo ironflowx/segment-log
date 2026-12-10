@@ -968,6 +968,8 @@ impl Run {
 
 /// Runs one seed. On a failure, prints the seed and saves the trace.
 fn run_seed(seed: u64) -> Vec<String> {
+    // Before the run, so that the log of a run that hangs names its seed.
+    eprintln!("STEPPED-CRASH seed {seed}");
     let trace = Arc::new(Mutex::new(None::<Disk>));
     let shared = trace.clone();
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
@@ -985,7 +987,10 @@ fn run_seed(seed: u64) -> Vec<String> {
         Ok(trace) => trace,
         Err(panic) => {
             let disk = trace.lock().unwrap_or_else(|e| e.into_inner()).take();
-            let path = std::env::temp_dir().join(format!("segment-log-stepped-{seed}.trace"));
+            let root = std::env::var_os("SEGMENT_LOG_TRACE_ARTIFACT_DIR")
+                .map_or_else(std::env::temp_dir, Into::into);
+            let _ = std::fs::create_dir_all(&root);
+            let path = root.join(format!("segment-log-stepped-{seed}.trace"));
             if let Some(disk) = disk {
                 let lines = disk
                     .0
@@ -1001,11 +1006,11 @@ fn run_seed(seed: u64) -> Vec<String> {
     }
 }
 
-fn seeds() -> u64 {
-    std::env::var("SEGMENT_LOG_STEPPED_SEEDS")
-        .ok()
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(48)
+/// `SEGMENT_LOG_STEPPED_SEEDS` seeds, from `SEGMENT_LOG_STEPPED_SEED` on.
+fn seeds() -> std::ops::Range<u64> {
+    let setting = |name, default| std::env::var(name).map_or(default, |s| s.parse().unwrap());
+    let first = setting("SEGMENT_LOG_STEPPED_SEED", 0);
+    first..first + setting("SEGMENT_LOG_STEPPED_SEEDS", 48)
 }
 
 /// Seeds that once failed, kept as regression cases.
@@ -1023,7 +1028,7 @@ const REGRESSIONS: &[u64] = &[];
 #[test]
 fn seeded_runs_crash_and_recover_what_they_acknowledged() {
     let mut seen = BTreeMap::<&str, usize>::new();
-    for seed in (0..seeds()).chain(REGRESSIONS.iter().copied()) {
+    for seed in seeds().chain(REGRESSIONS.iter().copied()) {
         let trace = run_seed(seed);
         for what in [
             "-> crash point",

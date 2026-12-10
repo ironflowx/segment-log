@@ -247,10 +247,7 @@ fn check_replay(sim: &Sim, ledger: &Ledger) {
 }
 
 fn artifact(seed: u64, mode: Crash, variant: usize) -> PathBuf {
-    let root = std::env::var_os("SEGMENT_LOG_TRACE_ARTIFACT_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| std::env::temp_dir().join("segment-log-traces"));
-    root.join(format!("{}-{seed}-{mode:?}-{variant}", std::process::id()))
+    trace::directory().join(format!("{}-{seed}-{mode:?}-{variant}", std::process::id()))
 }
 fn save_pair(path: &Path, sim: &Sim, ledger: &Ledger) {
     let (seed, events) = sim.trace();
@@ -311,7 +308,6 @@ fn run(seed: u64, mode: Crash, variant: usize, keep: bool, drill: bool) -> PathB
             save_pair(&watcher_path, &watcher_sim, &ledger);
         }
     });
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         if variant == 8 {
             pressure(&sim, &ledger)
@@ -586,11 +582,7 @@ fn random_reads_over_many_sealed_segments_match_the_oracle() {
     let count = setting("SEGMENT_LOG_READ_SEEDS", 2);
     for seed in first..first.checked_add(count).unwrap() {
         let sim = Sim::new(seed);
-        let path = std::env::var_os("SEGMENT_LOG_TRACE_ARTIFACT_DIR")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| std::env::temp_dir().join("segment-log-traces"))
-            .join(format!("{}-reads-{seed}.trace", std::process::id()));
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let path = trace::directory().join(format!("{}-reads-{seed}.trace", std::process::id()));
         let label = format!(
             "cases=READ-BOUNDED,ORACLE-12 seed={seed} trace={}",
             path.display()

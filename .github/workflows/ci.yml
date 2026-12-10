@@ -5,11 +5,11 @@ on:
     branches: [main]
   pull_request:
 
-# A new commit on a pull request or a branch push replaces the run still in progress.
-# A release does not.
+# A new commit on a pull request replaces the run still in progress. Each push to main has its own
+# group, so that every commit there gets a verdict.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
+  group: ${{ github.workflow }}-${{ github.head_ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -28,18 +28,47 @@ jobs:
         # https://github.com/actions/runner-images/issues/14748
         os: [ubuntu-26.04, macos-latest]
     runs-on: ${{ matrix.os }}
+    env:
+      SEGMENT_LOG_TRACE_ARTIFACT_DIR: ${{ github.workspace }}/.audit/check-failures
     steps:
       - uses: actions/checkout@v7
       # With no argument, rustup installs the version pinned in rust-toolchain.toml.
       - run: rustup toolchain install
-      # The Makefile holds the list, so that a local `make check` and this job cannot differ.
+      # The Makefile holds the list, so that a local `make check` runs the same checks. Only the live
+      # trace below, which needs Linux and strace, is not in it.
       - run: make check
+      # A change to the storage calls meets the verifier with a live trace here. It runs after a
+      # failed `make check` too, because a stale fixture fails there first.
+      - name: Verify a live trace of the roll's storage calls
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends strace
+          scripts/m3-evidence.sh "$RUNNER_TEMP/m3-evidence"
+      # Under the fixture's name: to recapture it, copy the download to scripts/fixtures/.
+      - if: ${{ failure() && runner.os == 'Linux' }}
+        run: |
+          trace="$RUNNER_TEMP/m3-evidence/syscalls.trace"
+          if [ -f "$trace" ]; then
+            mkdir -p "$SEGMENT_LOG_TRACE_ARTIFACT_DIR"
+            cp "$trace" "$SEGMENT_LOG_TRACE_ARTIFACT_DIR/m3-roll-syscalls.trace"
+          fi
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: check-failures-${{ matrix.os }}
+          path: .audit/check-failures
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 3
 
   # The workspace builds and passes its tests at the declared rust-version (ADR 0064, rule 16).
   msrv:
     timeout-minutes: 30
     # Same pin as check: ubuntu-latest warns until 2026-11-19.
     runs-on: ubuntu-26.04
+    env:
+      SEGMENT_LOG_TRACE_ARTIFACT_DIR: ${{ github.workspace }}/.audit/msrv-failures
     steps:
       - uses: actions/checkout@v7
       - id: msrv
@@ -47,6 +76,14 @@ jobs:
       - run: rustup toolchain install ${{ steps.msrv.outputs.version }} --profile minimal
       # `+toolchain` overrides rust-toolchain.toml.
       - run: cargo +${{ steps.msrv.outputs.version }} test --workspace
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: msrv-failures
+          path: .audit/msrv-failures
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 3
 
   # Public API changes against the last release tag (ADR 0064, rule 15): a patch release never
   # breaks the API. Before the first tag there is no baseline, and the job says so and passes.
