@@ -36,8 +36,9 @@ head="$(git rev-parse HEAD)"
 cargo_version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)"
 [ "$cargo_version" = "$version" ] || fail "Cargo.toml says $cargo_version, not $version"
 grep -q "^## $version " CHANGELOG.md || fail "CHANGELOG.md has no '## $version ' section"
-ci="$(gh run list --workflow "$workflow" --commit "$head" --event push --json conclusion -q '.[0].conclusion')"
-[ "$ci" = success ] || fail "CI on ${head:0:7} is '${ci:-not run}', not success"
+ci="$(gh run list --workflow "$workflow" --commit "$head" --event push --json status,conclusion \
+	-q '.[0] | if . == null then "not run" elif .status != "completed" then "still running" else .conclusion end')"
+[ "$ci" = success ] || fail "CI on ${head:0:7} is '$ci', not success"
 for tag in "${tags[@]}"; do
 	if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
 		[ "$(git rev-list -n 1 "$tag")" = "$head" ] || fail "tag $tag exists on another commit"

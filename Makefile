@@ -1,15 +1,15 @@
-# Shortcuts for the commands in CLAUDE.md and CI. `make check` is what CI runs on each platform;
+# Shortcuts for the commands in CLAUDE.md and CI. CI's `check` job runs `make check` on each platform;
 # `make` lists the targets: it prints each target's `## ` comment.
 # foundation's Makefile has the same shape and shared targets; keep the two alike.
 .DEFAULT_GOAL := help
-.PHONY: help check fmt lint test doc clean release release-dry-run build musl
+.PHONY: help check fmt lint test test-scripts test-rolls test-simulation doc clean release-prep release release-dry-run build musl
 
 help: ## Show the available targets and how to use them
 	@echo 'Usage: make [target] [VERSION=x.y.z]'
 	@echo
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z_-]+:.*## / {printf "  %-16s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
-check: lint test ## Run lint and test, as CI does
+check: test-scripts lint test test-rolls test-simulation ## Run everything CI's check job runs; run it before you push
 
 fmt: ## Format all crates in place
 	cargo fmt --all
@@ -21,13 +21,28 @@ lint: ## Check formatting and run clippy with warnings as errors
 test: ## Run the workspace tests
 	cargo test --workspace
 
+test-scripts: ## Run the tests of the scripts: syscall verifiers, evidence summaries, release prep
+	python3 -m unittest discover -s scripts -p 'test_*.py'
+
+# 65 bytes rolls after each group, 256 after a few.
+test-rolls: ## Rerun every scenario across rolls
+	SEGMENT_LOG_TEST_ROLL_BYTES=65 cargo test --workspace
+	SEGMENT_LOG_TEST_ROLL_BYTES=256 cargo test --workspace
+
+test-simulation: ## Lint and test the public simulation API and its seeded crash test (ADR 0072)
+	cargo clippy --workspace --all-targets --features segment-log-core/simulation -- -D warnings
+	cargo test --workspace --features segment-log-core/simulation
+
 doc: ## Build the API docs and open them
 	cargo doc --workspace --no-deps --open
 
 clean: ## Remove build output
 	cargo clean
 
-release: ## Cut a release: make release VERSION=0.1.0
+release-prep: ## Edit every version string and date the CHANGELOG, for a pull request: make release-prep VERSION=0.1.0
+	scripts/release-prep.py $(VERSION)
+
+release: ## Cut a release once its prep is on main: make release VERSION=0.1.0
 	scripts/release.sh $(VERSION)
 
 release-dry-run: ## Rehearse a release without publishing: make release-dry-run VERSION=0.1.0

@@ -1,6 +1,6 @@
 # Testing and benchmarks
 
-M1 requires the completion gate below, including the crash strategy in [ADR 0014](../decisions/0014-crash-testing-strategy.md) and the evidence policy in [ADR 0029](../decisions/0029-m1-completion-requires-correctness-and-measurement-evidence.md). Later milestones do not start until it passes.
+This document is the source for the crash model, the oracle and the required cases. To find one case, search for its ID (`grep -n OPEN-FAULTS docs/architecture/testing.md`): the case lists are most of the file. The crash strategy is [ADR 0014](../decisions/0014-crash-testing-strategy.md).
 
 ## Acceptance testing across milestones
 
@@ -15,7 +15,7 @@ The [PRD milestone gates](../prd.md#milestones) remain the source for completion
 | Group | Scenario cases | Gate evidence | Status |
 | --- | --- | --- | --- |
 | M0-READINESS | None | Green CI run linked in the [PRD](../prd.md#milestones) | Implemented |
-| M1 | [M1 groups below](#m1-acceptance-coverage) | [M1 completion gate](#m1-completion-gate), [completion record](../evidence/m1/completion.md) | Implemented |
+| M1 | [M1 groups](../evidence/m1/gate.md#m1-acceptance-coverage) | [M1 completion gate](../evidence/m1/gate.md#m1-completion-gate), [completion record](../evidence/m1/completion.md) | Implemented |
 | M2-MODEL | `MODEL`, `REV-NO-OFFSET`, `ORACLE-MODEL` | None beyond the tests | Implemented |
 | M3-ROLL | `ORACLE-6`, M3 parts of `OPEN-LAYOUT`, `RECOVERY-FIXTURES`, `KEY-LIFETIME` and `HISTORY`; M1 scenarios rerun with a small `roll_bytes` | Linux syscall trace of the roll directory sync, captured by the [`m3-evidence` capture](../../.github/workflows/evidence.yml) and checked by `scripts/m3-verify-roll-syscalls.py` ([completion record](../evidence/m3/completion.md)) | Implemented |
 | M4-SEAL-READ | `READER`, `ROLL-FOOTER`, M4 parts of `CODEC-GROUP`, `ADM-PRECEDENCE`, `RECOVERY-FIXTURES` and `HISTORY` | None beyond the tests | Implemented |
@@ -31,52 +31,15 @@ The [PRD milestone gates](../prd.md#milestones) remain the source for completion
 
 Record an unresolved later-milestone decision as a dependency. Do not guess its expected outcome in a test.
 
-### M1 acceptance coverage
-
-The directed M1 scenarios and threaded seeded trace oracle now cover the applicable
-M1 cases. The [slice 9 audit](../evidence/m1/slice9.md#coverage-audit) lists the
-evidence for each former Partial row and distinguishes fixed synthetic boundaries
-from generated workloads. The oracle saves caller and reader ledgers with storage
-traces and reruns recovery without replaying thread scheduling. Full model-based
-verification remains M2. Rolling, sealed segments, footers, locators and read-only
-open retain their later gates. The [completion record](../evidence/m1/completion.md)
-holds the M1 completion artifacts.
-
-| Group | Requirements or invariants | Scenario cases | Status |
-| --- | --- | --- | --- |
-| M1-SIMULATOR | [ADR 0014](../decisions/0014-crash-testing-strategy.md) | `SIM-MODEL`, `SIM-CONFORMANCE` | Implemented |
-| M1-CODEC | R7, R16–R17 | `CODEC-GROUP` | Implemented |
-| M1-DURABILITY | R2–R4, R18–R19; I1–I3 | `ORACLE-1`, `ORACLE-8`, `ORACLE-9`, `GROUP-FORMATION`, `ACK-DELIVERY`, `READ-BOUNDED` | Implemented |
-| M1-ATOMICITY | R1, R3, R7–R8; I4–I6 | `ORACLE-2`, `ORACLE-3`, `ORACLE-10` | Implemented |
-| M1-RECOVERY | R8, R14, R16–R17; I2–I6 | `ORACLE-1`–`ORACLE-5`, `RECOVERY-FIXTURES`, `OPEN-FAULTS` | Implemented |
-| M1-COUNTERS | [ADR 0041](../decisions/0041-counter-exhaustion-refuses-without-poisoning.md) | `COUNTER-EXHAUSTION` | Implemented |
-| M1-REVISIONS | R9, R11–R12 | `REV-EXPECTED`, `REV-NO-OFFSET` | Implemented |
-| M1-RETRY-CLASSIFICATION | R1, R10, R12 | `KEY-REPEATED`, `KEY-SCOPE`, `KEY-CONFLICT`, `KEY-PARTIAL`, `RETRY-REGROUPED` | Implemented |
-| M1-PENDING-RETRIES | R4, R10, R12; I1 | `RETRY-PENDING`, `RETRY-PENDING-FAIL`, `RETRY-REGROUPED-FAIL`, `ANSWER-TIMING` | Implemented |
-| M1-UNKNOWN-OUTCOMES | R1, R10–R12 | `ORACLE-4`, `RETRY-UNKNOWN-1`–`RETRY-UNKNOWN-8`, `KEY-CONFLICT-CRASH`, `KEY-PARTIAL-CRASH` | Implemented |
-| M1-ADMISSION | R5 | `OPT-DEFAULTS`, `ADM-PRECEDENCE`, `ADM-BUDGETS`, `ADM-SIZE`, `ADM-RESERVATION`, `ADM-CHARGE` | Implemented |
-| M1-POISON | R6; I10 | `ORACLE-7`, `POISON-LOOKUP` | Implemented |
-| M1-OPEN-BOUNDARIES | R14, R16–R17; I8 | `OPT-VALIDATION`, `OPEN-DIR`, `OPEN-LAYOUT`, `ORACLE-11` | Implemented |
-| M1-REOPEN-HISTORY | R13, R18–R19, R22; I9 | `ORACLE-12`, `KEY-LIFETIME`, `HISTORY` | Implemented |
-| M1-DROP | R4, R16; I8 | `DROP` | Implemented |
-| M1-PROCESS-CRASH | R4, R8, R14, R16 | `PROC-SIGKILL` | Implemented |
-
-Passing these scenarios does not replace the completion artifacts below.
+<a id="m1-acceptance-coverage"></a>
 
 ## M1 completion gate
 
-All of the following evidence is required:
+M1 passed its gate on 10 November 2026. The gate's text, the coverage of the M1 groups and the order the first slices were built in are in the [M1 gate](../evidence/m1/gate.md).
 
-1. Repository format, lint and correctness checks pass on Linux and macOS. M1 tests cover simulated `Kill`, `PowerLoss` and `PowerLossTorn`, real-process `SIGKILL`, I/O fault injection, durable recovery, one-writer locking, expected revisions, retry rules and admission limits. The oracle and M1 cases below define the required behavior. Later-milestone cases are required only from their stated milestone. Full model-based verification remains M2.
-2. A Linux syscall trace shows exactly one `fdatasync` for each new committed group. Identify initialization and recovery syncs separately. A fully deduplicated retry adds no group or flush solely for that retry. Record the command, toolchain and trace used to verify the calls.
-3. Directory-sync checks succeed on Linux and macOS during log creation and recovery, using the actual storage implementation. Record the commands and results. These checks verify the calls used by the library; they do not certify a deployment's storage contract. [ADR 0032](../decisions/0032-qualify-deployment-storage-before-m6.md) keeps actual-stack qualification as a pre-M7 requirement under PRD item 3 ([ADR 0056](../decisions/0056-m6-builds-the-server-m7-validates-the-guest-deployment.md)).
-4. A reproducible Linux core benchmark report is saved in `docs/`. It includes the commands, workload parameters, actual hardware and software conditions, and applicable measurements in the benchmark section below. Record deviations from target conditions and do not claim a target passed under different conditions. Report seeds or other parameters needed to reproduce randomized workloads.
+## Syscall verification of a roll
 
-Correctness or durability failures block completion. Missing evidence, omitted applicable measurements or an unreproducible report also block completion. Missed provisional M1 performance targets are explicit findings in the report, not completion blockers. The completion record links the test results, syscall and directory-sync evidence, and benchmark report. This gate defines the required evidence. The [completion record](../evidence/m1/completion.md) holds it for the tree that passed.
-
-Roll-specific syscall verification belongs to M3. The verifier requires the new segment's creation, header write and `fdatasync`, then the log directory `fsync`, before the roll's first group frame is written. It also requires the old segment's closing run exactly once ([ADR 0061](../decisions/0061-a-sealer-thread-builds-the-key-frames-off-the-writer.md)): two frame writes and an `fdatasync`, then two more and an `fdatasync`, after the directory `fsync` and before the group frame of the commit that writes it, or at drop. Which commit that is depends on when the sealer returns, so the verifier accepts the roll's own commit, the next one, or drop. Footer-based open-time and seal targets belong to M4, and server footprint and socket measurements wait for M6, and the guest benchmark for M7. An M1 report marks these later-feature metrics as not applicable. Existing later-milestone gates remain unchanged.
-
-Waiting cursors remain above the core under [ADR 0035](../decisions/0035-waiting-cursors-belong-above-the-core.md). M1 verifies watermark and bounded-read durability, plus per-submit `Pending::wait` outcomes. It adds no native watermark-wait API or waiting-cursor implementation to this gate. Any future wrapper is tested at its consumer boundary.
+`scripts/m3-verify-roll-syscalls.py` requires the new segment's creation, header write and `fdatasync`, then the log directory `fsync`, before the roll's first group frame is written. It also requires the old segment's closing run exactly once ([ADR 0061](../decisions/0061-a-sealer-thread-builds-the-key-frames-off-the-writer.md)): two frame writes and an `fdatasync`, then two more and an `fdatasync`, after the directory `fsync` and before the group frame of the commit that writes it, or at drop. Which commit that is depends on when the sealer returns, so the verifier accepts the roll's own commit, the next one, or drop.
 
 ## Storage trait
 

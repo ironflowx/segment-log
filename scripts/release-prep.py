@@ -1,0 +1,74 @@
+#!/usr/bin/env python3
+"""Makes the edits of a release prep pull request: every version string, and the CHANGELOG heading.
+
+  release-prep.py VERSION        (or: make release-prep VERSION=x.y.z)
+
+The old version is the one in Cargo.toml. Nothing is written unless every place in EDITS still
+holds it, so a place that moved, or that an earlier prep missed, stops the prep instead of
+shipping a stale version (v0.3.0 shipped a README that said 0.2.1). scripts/release.sh publishes
+what this prepares, once the pull request is on main.
+"""
+import datetime
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+VERSION = r"\d+\.\d+\.\d+"
+
+# File, then the text around the version. {} is the version.
+EDITS = [
+    ("Cargo.toml", '\nversion = "{}"\n'),
+    ("segment-log-server/Cargo.toml", 'path = "../segment-log-core", version = "{}"'),
+    ("Cargo.lock", 'name = "segment-log-core"\nversion = "{}"\n'),
+    ("Cargo.lock", 'name = "segment-log-server"\nversion = "{}"\n'),
+    ("README.md", "**Status: {}**"),
+    ("README.md", "/segment-log/clients/go@v{}"),
+    ("segment-log-core/README.md", "/segment-log/blob/v{}/"),
+]
+
+
+def prepare(files, new, today):
+    """The files with `new` in place of the old version. `files` maps each path to its text."""
+    if not re.fullmatch(VERSION, new):
+        raise ValueError(f"not a version: {new!r}")
+    old = re.search(rf'^version = "({VERSION})"$', files["Cargo.toml"], re.M).group(1)
+    if new == old:
+        raise ValueError(f"Cargo.toml already says {new}")
+    out = dict(files)
+    for path, shape in EDITS:
+        found = re.findall(re.escape(shape).replace(r"\{\}", f"({VERSION})"), out[path])
+        if set(found) != {old}:
+            raise ValueError(f"{path}: expected {shape.format(old)!r}, found {found or 'nothing'}")
+        out[path] = out[path].replace(shape.format(old), shape.format(new))
+
+    protocol = files["segment-log-server/src/protocol.rs"]
+    low, high = (re.search(rf"{name}_VERSION: u16 = (\d+);", protocol).group(1) for name in ("MIN", "MAX"))
+    speaks = low if low == high else f"{low} to {high}"
+    if out["CHANGELOG.md"].count("\n## Unreleased\n") != 1:
+        raise ValueError("CHANGELOG.md: expected one '## Unreleased' section")
+    out["CHANGELOG.md"] = out["CHANGELOG.md"].replace(
+        "\n## Unreleased\n", f"\n## {new} - {today}\n\n- **Speaks protocol versions:** {speaks}.\n"
+    )
+    return {path: text for path, text in out.items() if text != files[path]}
+
+
+def read(root=ROOT):
+    paths = {path for path, _ in EDITS} | {"CHANGELOG.md", "segment-log-server/src/protocol.rs"}
+    return {path: (root / path).read_text(encoding="utf-8") for path in paths}
+
+
+def main():
+    if len(sys.argv) != 2:
+        sys.exit("usage: release-prep.py VERSION, e.g. release-prep.py 0.4.0")
+    try:
+        changed = prepare(read(), sys.argv[1], datetime.date.today())
+    except ValueError as error:
+        sys.exit(f"release-prep: {error}; nothing written")
+    for path, text in sorted(changed.items()):
+        (ROOT / path).write_text(text, encoding="utf-8")
+        print(f"edited {path}")
+
+
+if __name__ == "__main__":
+    main()

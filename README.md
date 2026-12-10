@@ -126,10 +126,9 @@ The [server README](segment-log-server/README.md) lists every flag and exit stat
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-env SEGMENT_LOG_TEST_ROLL_BYTES=256 cargo test --workspace   # the scenarios again, rolling often
 ```
 
-`make check` runs the first three. A release is `make release VERSION=X.Y.Z` ([scripts/release.sh](scripts/release.sh)); try it first with `make release-dry-run VERSION=X.Y.Z`.
+`make check` runs these and the rest of CI's `check` job: the scenarios again at two small roll sizes, the simulation feature and the script tests. A release starts with a pull request that `make release-prep VERSION=X.Y.Z` edits. Once it is on `main`, try `make release-dry-run VERSION=X.Y.Z`, then run `make release VERSION=X.Y.Z` ([scripts/release.sh](scripts/release.sh)).
 
 The Go client runs the shared conformance cases against a server binary (the same lines work in fish, zsh and bash):
 
