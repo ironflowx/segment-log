@@ -37,6 +37,25 @@ def log_scripts():
     for flags in (0, 1, 3):
         for body in bodies:
             yield bytes([flags, 4, 1, *body, 0, 200, 33])
+    # Bits 2 and 3 pick a small read window. The larger roll size puts several windows in a segment.
+    for flags in (4, 8, 12):
+        for body in bodies:
+            yield bytes([flags, 50, 1, *body, 0, 200, 33])
+    # Bit 4 lowers the footer and key limits. At the largest roll size they end a segment first:
+    # the footer's with four streams, and the key index's with one stream of keyed records.
+    one_stream = [b for n in range(12) for b in append(0, n, n, 0)]
+    for flags in (16, 21):
+        for body in [*bodies, one_stream + reopen + one_stream + seal]:
+            yield bytes([flags, 255, 1, *body, 0, 200, 33])
+
+
+def keyed_groups(count):
+    """Group frames of one keyed record each, past the lowered key limit of the recovery target. Their
+    CRCs are zero: checksummed mode writes them (docs/architecture/format.md)."""
+    for n in range(count):
+        entry = struct.pack("<HHIQ", 1, 1, 0, n) + b"s" + bytes([n])
+        body = struct.pack("<B3xQQIQ", 1, 1, n, 1, 0) + entry
+        yield struct.pack("<II", len(body), 0) + body
 
 
 def message(kind, body):
@@ -63,7 +82,7 @@ def protocol_messages():
 def main():
     seeds = {
         "decoder": set(),
-        "recovery": set(),
+        "recovery": {b"\x11" + b"".join(keyed_groups(12))},
         "log": set(log_scripts()),
         "protocol": set(protocol_messages()),
     }

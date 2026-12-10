@@ -65,9 +65,9 @@ fn check(
         let _deadline = Deadline::new(CASE_DEADLINE, move || {
             let report = format!(
                 "cases={case_id} seed={seed} count={cases}\na case ran longer than {CASE_DEADLINE:?}\n\
-                 case: {hung:#?}\nscript:\n{}\nreplay: SEGMENT_LOG_MODEL_SEED={seed} \
-                 SEGMENT_LOG_MODEL_CASES={cases} cargo test -p segment-log-core --lib acceptance::model\n",
-                expect(&hung).script
+                 case: {hung:#?}\nscript:\n{}\nreplay: {}\n",
+                expect(&hung).script,
+                replay(seed, cases)
             );
             let _ = io::stderr().write_all(report.as_bytes());
         });
@@ -80,11 +80,22 @@ fn check(
         }
         Err(TestError::Fail(reason, case)) => panic!(
             "cases={case_id} seed={seed} count={cases}\n{reason}\nminimal case: {case:#?}\nscript:\n{}\n\
-             replay: SEGMENT_LOG_MODEL_SEED={seed} SEGMENT_LOG_MODEL_CASES={cases} \
-             cargo test -p segment-log-core --lib acceptance::model",
-            expect(&case).script
+             replay: {}",
+            expect(&case).script,
+            replay(seed, cases)
         ),
     }
+}
+
+/// The command that runs the same cases at the same sizes.
+fn replay(seed: u64, cases: u32) -> String {
+    format!(
+        "SEGMENT_LOG_MODEL_SEED={seed} SEGMENT_LOG_MODEL_CASES={cases} \
+         SEGMENT_LOG_TEST_ROLL_BYTES={} SEGMENT_LOG_TEST_READ_WINDOW={} \
+         cargo test -p segment-log-core --lib acceptance::model",
+        options().roll_bytes,
+        crate::engine::Limits::default().read_window
+    )
 }
 
 fn equal(what: [&str; 2], a: &Trace, b: &Trace) -> Result<(), String> {

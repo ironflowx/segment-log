@@ -225,7 +225,11 @@ impl Writer {
             }
         };
         self.pending = Some(Pending { base, sealing });
-        let spans = view.published.lock().unwrap().roll(self.epoch, self.epoch);
+        let spans = view
+            .published
+            .lock()
+            .unwrap()
+            .roll(self.epoch, self.epoch, view.read_window);
         view.tables.lock().unwrap().keep(base, spans);
         self.active = Active::new(next);
         #[cfg(test)]

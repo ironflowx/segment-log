@@ -2,14 +2,14 @@
 # `make` lists the targets: it prints each target's `## ` comment.
 # foundation's Makefile has the same shape and shared targets; keep the two alike.
 .DEFAULT_GOAL := help
-.PHONY: help check fmt lint deps test test-scripts test-rolls test-simulation doc clean release-prep release release-dry-run build musl
+.PHONY: help check fmt lint deps test test-scripts test-rolls test-windows test-simulation doc clean release-prep release release-dry-run build musl
 
 help: ## Show the available targets and how to use them
 	@echo 'Usage: make [target] [VERSION=x.y.z]'
 	@echo
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z_-]+:.*## / {printf "  %-16s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
-check: test-scripts deps lint test test-rolls test-simulation ## Run everything CI's check job runs; run it before you push
+check: test-scripts deps lint test test-rolls test-windows test-simulation ## Run everything CI's check job runs; run it before you push
 
 fmt: ## Format all crates in place
 	cargo fmt --all
@@ -35,6 +35,11 @@ test-scripts: ## Run the tests of the scripts: syscall verifiers, evidence summa
 test-rolls: ## Rerun every scenario across rolls
 	SEGMENT_LOG_TEST_ROLL_BYTES=65 cargo test --workspace
 	SEGMENT_LOG_TEST_ROLL_BYTES=256 cargo test --workspace
+
+# 64 bytes is under most frames, 256 holds a few. Each finds bugs that the other misses (issue 239).
+test-windows: ## Rerun the core's own tests across read windows
+	SEGMENT_LOG_TEST_READ_WINDOW=64 SEGMENT_LOG_TEST_ROLL_BYTES=256 cargo test -p segment-log-core --lib
+	SEGMENT_LOG_TEST_READ_WINDOW=256 cargo test -p segment-log-core --lib
 
 test-simulation: ## Lint and test the public simulation API and its seeded crash test (ADR 0072)
 	cargo clippy --workspace --all-targets --features segment-log-core/simulation -- -D warnings

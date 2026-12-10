@@ -10,6 +10,22 @@ use crate::storage::sim::{Crash, Sim};
 
 const LOG_ID: [u8; 16] = [7; 16];
 
+/// The sizes that spare bits of the first input byte pick, so that a small input reaches the paths
+/// past them (issue 239). Zero bits keep a release build's. Bits 2 and 3 pick the read window. Bit
+/// 4 lowers the footer and key limits to just what `submit` needs: three records on three streams,
+/// where a script can name four, and one key more.
+fn limits(flags: u8) -> Limits {
+    let mut limits = Limits {
+        read_window: [view::READ_WINDOW, 64, 256, 1024][usize::from(flags >> 2 & 3)],
+        ..Limits::default()
+    };
+    if flags & 16 == 16 {
+        limits.footer_body = codec::FOOTER_HEADER_LEN + 3 * (codec::FOOTER_ENTRY_LEN + 1);
+        limits.keyed_records = 4;
+    }
+    limits
+}
+
 /// `FUZZ-DECODER`: the header decoder and the frame decoder on arbitrary bytes. A header or frame
 /// that decodes must encode back to the same bytes.
 ///
@@ -107,7 +123,7 @@ pub fn recover_active_segment(data: &[u8]) {
     ] {
         call(&sim, path, Purpose::Open, op).unwrap();
     }
-    let limits = Limits::default();
+    let limits = limits(mode);
     let first = match recovery::open(&sim, dir, keys::KeyHash::new, limits, true) {
         Ok(recovered) => summary(recovered),
         // A frame epoch at the top of the range leaves no epoch for the next writer.
@@ -242,7 +258,7 @@ impl Acked {
 
 const MAX_STEPS: usize = 64;
 
-fn open_log(sim: &Sim, roll_bytes: u64) -> Result<SegmentLog, OpenError> {
+fn open_log(sim: &Sim, roll_bytes: u64, limits: Limits) -> Result<SegmentLog, OpenError> {
     let options = Options {
         linger: std::time::Duration::ZERO,
         roll_bytes,
@@ -256,7 +272,7 @@ fn open_log(sim: &Sim, roll_bytes: u64) -> Result<SegmentLog, OpenError> {
         storage.clone(),
         storage,
         keys::KeyHash::new,
-        Limits::default(),
+        limits,
         LogFilterMode::Inline,
         SealMode::Inline,
     )
@@ -359,8 +375,8 @@ fn check(log: &SegmentLog, acked: &Acked) {
     assert_eq!(log.watermark(), watermark, "a retry appended a record");
 }
 
-fn check_reader(sim: &Sim, acked: &Acked) {
-    let reader = LogReader::with_storage(Path::new("/log"), Arc::new(sim.clone()))
+fn check_reader(sim: &Sim, limits: Limits, acked: &Acked) {
+    let reader = LogReader::with_limits(Path::new("/log"), Arc::new(sim.clone()), limits)
         .expect("a sealed log opens for reading");
     for record in acked.records.values() {
         let read = reader
@@ -382,10 +398,11 @@ fn check_reader(sim: &Sim, acked: &Acked) {
 pub fn build_and_recover_log(data: &[u8]) {
     let mut script = Script { data, at: 0 };
     let flags = script.byte();
+    let limits = limits(flags);
     let roll_bytes = 64 + u64::from(script.byte()) * 8;
     let sim = Sim::new(u64::from(script.byte()));
     let mut acked = Acked::default();
-    let mut log = Some(open_log(&sim, roll_bytes).expect("a new log opens"));
+    let mut log = Some(open_log(&sim, roll_bytes, limits).expect("a new log opens"));
     let mut sealed = false;
     for _ in 0..MAX_STEPS {
         if script.done() {
@@ -399,7 +416,7 @@ pub fn build_and_recover_log(data: &[u8]) {
             }
             4 => {
                 drop(log.take());
-                let reopened = open_log(&sim, roll_bytes).expect("a clean reopen");
+                let reopened = open_log(&sim, roll_bytes, limits).expect("a clean reopen");
                 check(&reopened, &acked);
                 log = Some(reopened);
             }
@@ -408,7 +425,7 @@ pub fn build_and_recover_log(data: &[u8]) {
                 let mode = [Crash::Kill, Crash::PowerLoss, Crash::PowerLossTorn]
                     [usize::from(script.byte() % 3)];
                 sim.crash(mode, u64::from(script.byte()));
-                let reopened = open_log(&sim, roll_bytes).expect("a reopen after a crash");
+                let reopened = open_log(&sim, roll_bytes, limits).expect("a reopen after a crash");
                 check(&reopened, &acked);
                 log = Some(reopened);
             }
@@ -421,15 +438,15 @@ pub fn build_and_recover_log(data: &[u8]) {
     }
     drop(log);
     if sealed {
-        check_reader(&sim, &acked);
+        check_reader(&sim, limits, &acked);
     }
     if flags & 1 == 1 {
         corrupt(&mut script, &sim, flags & 2 == 2);
         // First, because open truncates a torn tail.
         let dir = Path::new("/log");
-        repair::verify_with(&sim, dir, Limits::default()).expect("verify reads any bytes");
-        repair::plan_with(&sim, dir, Limits::default()).expect("a plan reads any bytes");
-        reopen_damaged(&sim, roll_bytes, sealed, &acked, flags & 2 == 2);
+        repair::verify_with(&sim, dir, limits).expect("verify reads any bytes");
+        repair::plan_with(&sim, dir, limits).expect("a plan reads any bytes");
+        reopen_damaged(&sim, (roll_bytes, limits), sealed, &acked, flags & 2 == 2);
     }
 }
 
@@ -483,7 +500,13 @@ fn rechecksum(segment: &mut [u8], position: usize) {
 /// acknowledged record. Open then refuses the log or keeps every one: the script dropped the log
 /// cleanly or sealed it before the damage, so not even the last group passes for a torn tail
 /// (ADR 0071).
-fn reopen_damaged(sim: &Sim, roll_bytes: u64, sealed: bool, acked: &Acked, checksum: bool) {
+fn reopen_damaged(
+    sim: &Sim,
+    (roll_bytes, limits): (u64, Limits),
+    sealed: bool,
+    acked: &Acked,
+    checksum: bool,
+) {
     let check_watermark = |watermark| {
         let last = acked.records.keys().last();
         assert!(
@@ -504,13 +527,14 @@ fn reopen_damaged(sim: &Sim, roll_bytes: u64, sealed: bool, acked: &Acked, check
         singles.chain(first.map(|&offset| (offset, usize::MAX)))
     };
     if sealed {
-        if let Ok(reader) = LogReader::with_storage(Path::new("/log"), Arc::new(sim.clone())) {
+        if let Ok(reader) = LogReader::with_limits(Path::new("/log"), Arc::new(sim.clone()), limits)
+        {
             check_watermark(reader.watermark());
             reads().for_each(|(from, max)| check_read(from, reader.read(from, max)));
         }
         return;
     }
-    let log = match open_log(sim, roll_bytes) {
+    let log = match open_log(sim, roll_bytes, limits) {
         Ok(log) => log,
         Err(
             OpenError::Corrupt { .. }

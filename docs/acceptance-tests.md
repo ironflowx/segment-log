@@ -212,6 +212,8 @@ From M3, rerun the M1 scenarios through their fixtures with a small `roll_bytes`
 
 `SEGMENT_LOG_TEST_ROLL_BYTES` sets the roll size of the shared fixtures, of the even trace seeds, of the process and read-range tests, and of the in-library append benchmark. CI reruns `cargo test --workspace` with 65 bytes, so that every group after the first starts a segment, and with 256 bytes, so that a segment holds a few groups. A scenario names a group's held, injected or counted write or flush on `/log/*.seg`, and it finds a written frame in whichever segment holds it, so it does not depend on the active segment. A scenario sets its own roll size only when the file names or frame placement that it asserts follow from that size: the roll scenarios, the option boundaries and the odd trace seeds.
 
+`SEGMENT_LOG_TEST_READ_WINDOW` sets the [read window](glossary.md) of the core's own tests, at least 32 bytes, so that a read crosses windows in a small segment. `make test-windows` reruns `cargo test -p segment-log-core --lib` with a window of 64 bytes and a roll size of 256, and with a window of 256 bytes and the default roll size. One size is not enough: each finds bugs that the other misses. A scenario that counts lookup reads or places its frames by the 64 KiB window sets that window itself. The suites in `segment-log-core/tests/` use the crate from outside, so they keep 64 KiB.
+
 ## Boundary outcomes
 
 [ADR 0043](decisions/0043-zero-linger-and-empty-read-boundaries.md) settles the boundary outcomes needed by deterministic scenarios. Use their definitions in api.md:

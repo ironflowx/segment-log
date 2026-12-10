@@ -9,6 +9,8 @@ pub(super) struct View {
     pub published: Mutex<Published>,
     pub tables: Mutex<Tables>,
     pub held: Mutex<Option<Arc<HeldFrame>>>,
+    /// `READ_WINDOW`, unless a test or fuzz build lowers it.
+    pub read_window: u64,
 }
 
 /// The group frame that a read last stopped inside, with its CRC checked, so that the reads that
@@ -48,7 +50,7 @@ pub(super) struct SealedSegment {
 }
 
 /// The bytes that the frame tables of sealed segments may hold in one view. At one kept frame per
-/// `WALK_CHUNK`, this covers about 64 GiB of sealed history (ADR 0069).
+/// `READ_WINDOW`, this covers about 64 GiB of sealed history (ADR 0069).
 pub(crate) const FRAME_TABLE_BUDGET: usize = 24 * 1024 * 1024;
 /// What a kept table costs beside its entries: its shared allocation and the entries that find it.
 const TABLE_OVERHEAD: usize = 64;
@@ -123,22 +125,24 @@ impl Tables {
     }
 }
 
-const WALK_CHUNK: u64 = 64 * 1024;
+/// The length of file position that reads work in: a frame table keeps one frame for each, and one
+/// read of small group frames covers about one (ADR 0069, ADR 0074).
+pub(super) const READ_WINDOW: u64 = 64 * 1024;
 /// A frame envelope and its body header.
-const PREFIX: usize = 8 + codec::BODY_HEADER_LEN;
+pub(super) const PREFIX: usize = 8 + codec::BODY_HEADER_LEN;
 
-/// Whether a group frame at `position` is kept: the first at or after a `WALK_CHUNK` boundary of
+/// Whether a group frame at `position` is kept: the first at or after a `read_window` boundary of
 /// file position, given the position of the frame before it.
-fn is_kept(previous: Option<u64>, position: u64) -> bool {
-    previous.is_none_or(|before| position / WALK_CHUNK > before / WALK_CHUNK)
+fn is_kept(previous: Option<u64>, position: u64, read_window: u64) -> bool {
+    previous.is_none_or(|before| position / read_window > before / read_window)
 }
 
 /// The kept frames of a segment's dense spans.
-fn sparse(spans: &[GroupSpan]) -> Arc<[GroupSpan]> {
+fn sparse(spans: &[GroupSpan], read_window: u64) -> Arc<[GroupSpan]> {
     let mut previous = None;
     spans
         .iter()
-        .filter(|span| is_kept(previous.replace(span.position), span.position))
+        .filter(|span| is_kept(previous.replace(span.position), span.position, read_window))
         .copied()
         .collect()
 }
@@ -204,6 +208,7 @@ impl SealedSegment {
         &self,
         storage: &dyn Storage,
         (dir, log): (&Path, &codec::LogId),
+        read_window: u64,
     ) -> Result<Arc<[GroupSpan]>, ReadError> {
         let groups_end = self.groups_end;
         let path = segment_path(dir, self.base);
@@ -220,7 +225,7 @@ impl SealedSegment {
                 position,
             };
             if position + PREFIX as u64 > chunk_at + chunk.len() as u64 {
-                let length = (groups_end - position).min(WALK_CHUNK) as usize;
+                let length = (groups_end - position).min(read_window) as usize;
                 chunk = read_bytes(storage, &path, Purpose::Lookup, position, length)
                     .map_err(ReadError::Io)?;
                 chunk_at = position;
@@ -238,7 +243,7 @@ impl SealedSegment {
             let (span, epoch) = self
                 .group_at(prefix, position, next, floor, groups_end)
                 .ok_or_else(corrupt)?;
-            if is_kept(previous.replace(position), position) {
+            if is_kept(previous.replace(position), position, read_window) {
                 kept.push(span);
             }
             (next, floor) = (span.end(), epoch);
@@ -255,7 +260,7 @@ impl SealedSegment {
 
     /// The group frames after kept frame `kept` and before the next kept frame, at position and
     /// base offset `after`, or the end of the groups. Every one of them starts before the boundary
-    /// after `kept`'s, so one read from the end of `kept` to at most `WALK_CHUNK` and one header
+    /// after `kept`'s, so one read from the end of `kept` to at most `read_window` and one header
     /// past its start holds their headers. A close frame is not kept, so one can lie past that
     /// read, after a group that ends past it, and is read alone. Returns the one read's bytes,
     /// where it starts, and the frames.
@@ -265,9 +270,10 @@ impl SealedSegment {
         (dir, log): (&Path, &codec::LogId),
         kept: &GroupSpan,
         (end, after): (u64, u64),
+        read_window: u64,
     ) -> Result<(Vec<u8>, u64, Vec<GroupSpan>), ReadError> {
         let start = kept.position + u64::from(kept.length);
-        let cut = end.min(kept.position + WALK_CHUNK + PREFIX as u64);
+        let cut = end.min(kept.position + read_window + PREFIX as u64);
         let mut bytes = vec![];
         if cut > start {
             let length = (cut - start) as usize;
@@ -370,7 +376,12 @@ impl Published {
     }
 
     /// Seals the newest segment, and returns its sparse table.
-    pub(super) fn roll(&mut self, epoch: u64, next_epoch: u64) -> Arc<[GroupSpan]> {
+    pub(super) fn roll(
+        &mut self,
+        epoch: u64,
+        next_epoch: u64,
+        read_window: u64,
+    ) -> Arc<[GroupSpan]> {
         let spans = std::mem::take(&mut self.newest.spans);
         let groups_end = spans.last().map_or(codec::HEADER_LEN as u64, |last| {
             last.position + u64::from(last.length)
@@ -383,7 +394,7 @@ impl Published {
         }));
         self.newest.base = self.watermark;
         self.newest.epoch_floor = next_epoch;
-        sparse(&spans)
+        sparse(&spans, read_window)
     }
 
     pub(super) fn opened(
@@ -452,11 +463,11 @@ impl View {
         }
         let mut rest = newest.as_slice();
         while let Some(first) = rest.first() {
-            // Small frames share one read of up to `WALK_CHUNK`, as a sealed segment's window does.
+            // Small frames share one read of up to `read_window`, as a sealed segment's window does.
             let run = 1 + rest[1..]
                 .iter()
                 .take_while(|span| {
-                    span.position + u64::from(span.length) - first.position <= WALK_CHUNK
+                    span.position + u64::from(span.length) - first.position <= self.read_window
                 })
                 .count();
             let (frames, after) = rest.split_at(run);
@@ -508,7 +519,11 @@ impl View {
         }
         // The table is a function of sealed bytes, so two readers that both walk build the same
         // table.
-        let spans = segment.walk(self.storage.as_ref(), (&self.dir, &self.log_id))?;
+        let spans = segment.walk(
+            self.storage.as_ref(),
+            (&self.dir, &self.log_id),
+            self.read_window,
+        )?;
         self.tables
             .lock()
             .unwrap()
@@ -537,8 +552,13 @@ impl View {
             if after.1 <= from {
                 continue;
             }
-            let (bytes, at, spans) =
-                segment.window(self.storage.as_ref(), (&self.dir, &self.log_id), k, after)?;
+            let (bytes, at, spans) = segment.window(
+                self.storage.as_ref(),
+                (&self.dir, &self.log_id),
+                k,
+                after,
+                self.read_window,
+            )?;
             for span in spans.iter().filter(|span| span.end() > from) {
                 let inside = (span.position - at) as usize;
                 let done = match bytes.get(inside..inside + span.length as usize) {

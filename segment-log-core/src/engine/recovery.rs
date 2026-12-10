@@ -251,13 +251,13 @@ pub(super) fn open(
             };
             sealed_keys.push(SealedKeys::written(summary, &found.log_id, &run[0]));
             roll_into(storage, dir, version, &found.log_id, next, epoch)?;
-            found.published.roll(epoch, epoch);
+            found.published.roll(epoch, epoch, limits.read_window);
             (epoch, Active::new(next), KeyMap::new())
         }
         (Ending::Rolled { .. }, Some(epoch)) => {
             let next = found.published.watermark;
             roll_into(storage, dir, version, &found.log_id, next, epoch)?;
-            found.published.roll(found.epoch, epoch);
+            found.published.roll(found.epoch, epoch, limits.read_window);
             (epoch, Active::new(next), KeyMap::new())
         }
         (Ending::Groups | Ending::Stopped, Some(epoch)) => {

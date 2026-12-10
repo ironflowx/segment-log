@@ -288,8 +288,9 @@ fn run(seed: u64, mode: Crash, variant: usize, keep: bool, drill: bool) -> PathB
         options.roll_bytes = EVERY_GROUP;
     }
     let label = format!(
-        "cases=ORACLE-1..12 seed={seed} mode={mode:?} variant={variant} roll_bytes={} artifacts={}",
+        "cases=ORACLE-1..12 seed={seed} mode={mode:?} variant={variant} roll_bytes={} read_window={} artifacts={}",
         options.roll_bytes,
+        crate::engine::Limits::default().read_window,
         path.display()
     );
     let sim = Sim::new(seed);
@@ -584,7 +585,8 @@ fn random_reads_over_many_sealed_segments_match_the_oracle() {
         let sim = Sim::new(seed);
         let path = trace::directory().join(format!("{}-reads-{seed}.trace", std::process::id()));
         let label = format!(
-            "cases=READ-BOUNDED,ORACLE-12 seed={seed} trace={}",
+            "cases=READ-BOUNDED,ORACLE-12 seed={seed} read_window={} trace={}",
+            crate::engine::Limits::default().read_window,
             path.display()
         );
         // A hang aborts the process, so the watchdog saves the trace before it does.
