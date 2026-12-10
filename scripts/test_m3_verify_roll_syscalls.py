@@ -227,6 +227,46 @@ class RollOrder(unittest.TestCase):
         lines[flush + 1:flush + 1] = run
         self.reject(lines, 'commit-1: closing run after the group frame')
 
+    def test_flush_on_another_descriptor_is_rejected(self):
+        """Given a group frame flushed on a descriptor that did not write it, when verified, then it rejects it.
+
+        Cases: FLUSH-HANDLE
+        """
+        lines = self.trace()
+        frame = self.roll_line(lines, rf'write\(\d+<[^>]*{NEW}>, "(?!SGLG)')
+        flush = next(i for i in range(frame, len(lines)) if re.search(rf'fdatasync\(\d+<[^>]*{NEW}>', lines[i]))
+        lines[flush] = re.sub(r'fdatasync\(\d+<', 'fdatasync(99<', lines[flush])
+        self.reject(lines, 'roll: flush on a descriptor that did not write the bytes')
+
+    def test_descriptor_closed_before_the_flush_is_rejected(self):
+        """Given a group frame whose descriptor closes before its flush, when verified, then it rejects it.
+
+        Cases: FLUSH-HANDLE
+        """
+        lines = self.trace()
+        frame = self.roll_line(lines, rf'write\(\d+<[^>]*{NEW}>, "(?!SGLG)')
+        close = next(x for x in lines if re.search(rf'close\(\d+<[^>]*{NEW}>', x))
+        lines.insert(frame + 1, close)
+        self.reject(lines, 'roll: descriptor closed before its bytes were flushed')
+
+    def test_segment_opened_twice_for_writing_is_rejected(self):
+        """Given the old segment opened again for its closing run, when verified, then it rejects it.
+
+        Cases: FLUSH-HANDLE
+        """
+        lines = self.trace()
+        created = next(x for x in lines if re.search(rf'openat\(.*{OLD}", O_RDWR', x))
+        run = self.roll_line(lines, rf'write\(\d+<[^>]*{OLD}>')
+        lines.insert(run, created.replace('O_CREAT|O_EXCL|', ''))
+        self.reject(lines, 'was opened for writing 2 times')
+
+    def test_trace_without_close_calls_is_rejected(self):
+        """Given a trace taken without `close`, when verified, then it rejects it.
+
+        Cases: FLUSH-HANDLE
+        """
+        self.reject([x for x in self.trace() if ' close(' not in x], 'no close of a segment')
+
     def test_markers_out_of_order_are_rejected(self):
         """Given a trace without the roll marker, when verified, then it rejects it.
 

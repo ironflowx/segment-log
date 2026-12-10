@@ -88,6 +88,7 @@ We chose this because the cost it removes is the one a caller cannot avoid: the 
 
 ## Consequences
 
+- [Issue 222](https://github.com/ironflowx/segment-log/issues/222) gives real storage a second write handle, so that the newest segment and the segment whose closing run the sealer writes ([ADR 0067](0067-the-sealer-writes-and-flushes-the-closing-run.md)) each keep their own. Both serve the reads of their file, so "the file being written" above is now up to two files. With the 8 read handles, real storage keeps at most 10 segment files open between calls, beside `LOCK`.
 - A reader that pages through large groups pays for each frame once. The cost of a `read` no longer depends on how the caller's page size meets the group size.
 - Random reads of one record still read, check and decode a whole frame.
 - Each view holds up to one frame of memory between reads, and never gives it back while it lives.

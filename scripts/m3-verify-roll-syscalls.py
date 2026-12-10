@@ -5,9 +5,13 @@ From ADR 0061 the old segment's closing run is written after the roll, at the fi
 after the sealer returns it, or at drop: two frame writes and an fdatasync, then two more and an
 fdatasync, before that group's frame. It lands in exactly one of the phases roll, commit-1, done.
 From ADR 0071 the drop then appends a close frame to the new segment and fdatasyncs it.
+A segment's bytes are flushed on the descriptor that wrote them, so that a writeback error reaches
+the writer (ADR 0004): the descriptor is not closed first, and no other one makes the flush. In this
+workload the writer thread writes the closing run itself, so it never splits a write from its flush.
+A lost handle shows as a segment opened twice for writing, which is rejected too.
 
 Input is a strace log of acceptance::evidence::real_storage_roll_phases, taken with
--f -yy -e trace=openat,write,fdatasync,fsync so that each fd shows its path.
+-f -yy -e trace=openat,write,fdatasync,fsync,close so that each fd shows its path.
 """
 import re
 import sys
@@ -21,9 +25,9 @@ NEW_SEGMENT = "00000000000000000001.seg"
 HEADER_LEN = 64
 HEADER_MAGIC = "SGLG"
 
-Event = namedtuple("Event", "phase name path ret data flags line")
+Event = namedtuple("Event", "phase name path fd ret data flags line")
 CALL = re.compile(
-    r'^(?P<pid>\d+)\s+(?:[\d:.]+\s+)?(?P<name>openat|write|fdatasync|fsync)\((?P<args>.*)\)'
+    r'^(?P<pid>\d+)\s+(?:[\d:.]+\s+)?(?P<name>openat|write|fdatasync|fsync|close)\((?P<args>.*)\)'
     r'\s+=\s+(?P<ret>-?\d+)'
 )
 UNFINISHED = re.compile(r'^(?P<pid>\d+)\s+(?P<call>.*?)\s*<unfinished \.\.\.>$')
@@ -76,12 +80,12 @@ def parse(text):
         if name == "openat":
             opened = re.match(r'[^,]+,\s*"((?:[^"\\]|\\.)*)",\s*([A-Z_|]+)', args)
             if opened:
-                events.append(Event(phase, name, opened[1], ret, "", opened[2], line))
+                events.append(Event(phase, name, opened[1], ret, ret, "", opened[2], line))
             continue
-        target = re.match(r"\d+<([^>]*)>", args)
+        target = re.match(r"(\d+)<([^>]*)>", args)
         require(target is not None, f"call without a resolved fd (strace needs -yy): {line}")
         data = re.search(r',\s*"((?:[^"\\]|\\.)*)"', args)
-        events.append(Event(phase, name, target[1], ret, data[1] if data else "", "", line))
+        events.append(Event(phase, name, target[2], int(target[1]), ret, data[1] if data else "", "", line))
     return markers, events
 
 
@@ -107,6 +111,25 @@ def closing_run(events, old):
     names = [events[i].name for i in found]
     require(names == CLOSING_RUN, f"{events[found[0]].phase}: old segment calls {names}, expected the closing run {CLOSING_RUN}")
     return found
+
+
+def check_flush_descriptors(events):
+    """Each flush of a segment must run on the one descriptor that wrote its bytes, still open."""
+    events = [e for e in events if e.path.endswith(".seg")]
+    opens = Counter(e.path for e in events if e.name == "openat" and "O_RDWR" in e.flags and e.ret >= 0)
+    for path, count in opens.items():
+        require(count == 1, f"{path} was opened for writing {count} times")
+    require(any(e.name == "close" for e in events), "no close of a segment (strace needs trace=close)")
+    unflushed = {}
+    for event in events:
+        wrote = unflushed.setdefault(event.path, set())
+        if event.name == "write":
+            wrote.add(event.fd)
+        elif event.name == "close":
+            require(event.fd not in wrote, f"{event.phase}: descriptor closed before its bytes were flushed: {event.line}")
+        elif event.name in ("fdatasync", "fsync"):
+            require(wrote <= {event.fd}, f"{event.phase}: flush on a descriptor that did not write the bytes: {event.line}")
+            wrote.clear()
 
 
 def position(events, found, what, after=-1):
@@ -139,6 +162,7 @@ def check_roll_order(events, log, new):
 def verify(text):
     markers, events = parse(text)
     require(markers == PHASES, f"phase markers {markers}, expected {PHASES}")
+    check_flush_descriptors(events)
     by_phase = {phase: [e for e in events if e.phase == phase] for phase in PHASES}
 
     first_writes = segment_writes(by_phase["commit-0"])
