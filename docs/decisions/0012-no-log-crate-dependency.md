@@ -37,7 +37,7 @@ We will write the log ourselves and use only `std` in the core crate (option A).
 
 ## Consequences
 
-- [Issue 237](https://github.com/ironflowx/segment-log/issues/237) corrects the Enforcement section: `make deps` now checks the rule.
+- [#254](https://github.com/ironflowx/segment-log/pull/254) corrects the Enforcement section: `make deps` now checks the rule.
 - Read `open-wal`'s book for the physical contract. Do not link it.
 - The CRC-32C table and the queue are written here or come from `std`.
 
