@@ -69,6 +69,7 @@ E removes the forged case without the data loss of B or the guessing of C, and i
 
 ## Consequences
 
+- Amended by [ADR 0077](0077-a-client-may-be-wrong-or-slow-and-a-volume-may-hold-any-bytes.md): a file that a caller forged can give wrong records, but it must never panic the process that opens it.
 - The M4 docs drop the known cost from open step 7, the `Corrupt` note in api.md and the `RECOVERY-FIXTURES` case added for it. That fixture now expects a truncation.
 - format.md defines the CRC input and gives a check value with a stated log id. A forward scan, `LogReader` and the writer's key lookup all validate frames with the log id from the segment header.
 - A frame from another log fails its CRC. In the active segment it ends the valid prefix. In a sealed segment it is `Corrupt`. Header checks already reject segment files from another log.

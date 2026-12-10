@@ -20,6 +20,8 @@ This file is the only source for the protocol's message layout, widths, status c
 3. The client may then send any number of requests without waiting for answers (pipelining). The server answers each connection's requests in the order it read them, one answer for each request. It reads at most 64 requests ahead of its answers on a connection; past that it stops reading until it writes an answer. It also stops while the answers it has queued on the connection pass one `frame_cap` in bytes. A client must therefore read its answers while it sends: one that sends more requests than that and reads nothing can block in its own write.
 4. A malformed message gets a `Malformed` answer, and the server closes the connection. Requests read before it are still answered first, in order.
 
+The server trusts a client not to attack, but not to be correct or fast ([ADR 0077](../decisions/0077-a-client-may-be-wrong-or-slow-and-a-volume-may-hold-any-bytes.md)). Its memory for one connection must stay bounded whatever the client sends or leaves unread; a place where it does not is a bug. It puts no time limit on an idle or slow connection while it serves, so a client that connects and sends nothing keeps its place under `--max-connections`. A server that stops waits at most 5 seconds for its connections to send the answers they owe, then exits; the outcome of a request whose answer did not arrive is unknown.
+
 A connection that closes before a request's answer arrives leaves that request's outcome unknown to the client. It is never a rejection ([`TRANSPORT-UNKNOWN`](testing.md#m6-transport-order-and-conformance)). The client resolves an unknown append by a fully keyed retry ([api.md](api.md#retry-after-an-unknown-outcome)).
 
 ## Message header (8 bytes)
