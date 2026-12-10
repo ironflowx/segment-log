@@ -49,7 +49,7 @@ An unknown `kind` is malformed. A `Malformed` answer always uses kind `0x80`, be
 `frame_cap = max(2 * group_byte_cap, 65536)`, from the server's [options](api.md#target-signatures-and-defaults). The server sends it in its `Hello` answer. The floor keeps every fixed-size request and the longest stream id within the cap when `group_byte_cap` is small.
 
 - A request body that passes `frame_cap` is never buffered. For `Append`, the server reads and discards its `body_len` bytes in bounded chunks and answers `TooLarge`; the connection stays open. The core would refuse the same submit with `TooLarge`: a wire record entry is at most one byte larger than its group record entry, and each group record entry is at least 17 bytes, so a submit whose wire body passes `frame_cap`, which is at least `2 * group_byte_cap`, has a group body above `group_byte_cap`. For any other kind, a body that passes its fixed size is malformed.
-- An answer body is at most `frame_cap`. A `Read` answer holds the longest prefix of the records that fits, and at least one record when any is available, because a single record is at most `group_byte_cap` minus the group body header.
+- An answer body is at most `frame_cap`, with one exception. A `Read` answer holds the longest prefix of the records that fits, and at least one record when any is available. A record that was written under a larger `group_byte_cap` than the server runs with can pass `frame_cap` on its own, and then it is the only record of its answer. No answer body passes the [frame body limit](format.md#limits) and 8 bytes, so a client can refuse one that does.
 
 ## Answers
 

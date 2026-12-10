@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"syscall"
 )
@@ -31,6 +32,10 @@ const (
 	KindWatermark  = 4
 	KindStreamHead = 5
 	KindSeal       = 6
+
+	// maxAnswerBody is the format's frame limit (format.md) and a header. It is not FrameCap,
+	// which a Read answer that holds one large record may pass (protocol.md, Size cap).
+	maxAnswerBody = 16<<20 + headerLen
 )
 
 // Status is an answer's status code. Zero is success.
@@ -97,8 +102,11 @@ type Answer struct {
 	MinVersion, MaxVersion uint16
 }
 
-// Request is one encoded request message, header included.
+// Request is one encoded request message, header included. Append returns nil when a stream id or a
+// key is too long for its length field; sending a nil Request fails, and writes nothing.
 type Request []byte
+
+var errTooLong = errors.New("request not sent: a stream id or a key is longer than 65,535 bytes")
 
 func message(kind byte, body []byte) Request {
 	m := make([]byte, headerLen, headerLen+len(body))
@@ -116,6 +124,9 @@ func Hello(min, max uint16) Request {
 func Append(records []NewRecord) Request {
 	body := binary.LittleEndian.AppendUint32(nil, uint32(len(records)))
 	for _, r := range records {
+		if len(r.Stream) > math.MaxUint16 || len(r.Key) > math.MaxUint16 {
+			return nil
+		}
 		body = binary.LittleEndian.AppendUint16(body, uint16(len(r.Stream)))
 		body = binary.LittleEndian.AppendUint16(body, uint16(len(r.Key)))
 		body = binary.LittleEndian.AppendUint32(body, uint32(len(r.Payload)))
@@ -211,6 +222,9 @@ func DialRaw(network, address string) (*Client, error) {
 func (c *Client) Close() error { return c.conn.Close() }
 
 func (c *Client) Send(r Request) error {
+	if r == nil {
+		return errTooLong
+	}
 	_, err := c.conn.Write(r)
 	return err
 }
@@ -222,13 +236,18 @@ func (c *Client) Do(r Request) (Answer, error) {
 	return c.Receive()
 }
 
-// Receive reads the next answer. A connection closed before it returns ErrUnknown.
+// Receive reads the next answer. A connection closed before it returns ErrUnknown. After any other
+// error the request's outcome is unknown too, and the connection is out of step: close it.
 func (c *Client) Receive() (Answer, error) {
 	var h [headerLen]byte
 	if _, err := io.ReadFull(c.reader, h[:]); err != nil {
 		return Answer{}, unknown(err)
 	}
-	body := make([]byte, binary.LittleEndian.Uint32(h[:]))
+	n := binary.LittleEndian.Uint32(h[:])
+	if n > maxAnswerBody {
+		return Answer{}, fmt.Errorf("answer body of %d bytes passes the limit of %d", n, maxAnswerBody)
+	}
+	body := make([]byte, n)
 	if _, err := io.ReadFull(c.reader, body); err != nil {
 		return Answer{}, unknown(err)
 	}
@@ -254,19 +273,28 @@ type cursor struct {
 	err error
 }
 
+// take returns the next n bytes, or nil once the answer is too short.
 func (c *cursor) take(n int) []byte {
-	if c.err != nil || n > len(c.b) {
+	if c.err != nil || uint(n) > uint(len(c.b)) { // a length past 2^31 is a negative int on 32 bits
 		c.err = errors.New("short answer")
-		return make([]byte, n)
+		return nil
 	}
 	v := c.b[:n]
 	c.b = c.b[n:]
 	return v
 }
-func (c *cursor) u8() byte    { return c.take(1)[0] }
-func (c *cursor) u16() uint16 { return binary.LittleEndian.Uint16(c.take(2)) }
-func (c *cursor) u32() uint32 { return binary.LittleEndian.Uint32(c.take(4)) }
-func (c *cursor) u64() uint64 { return binary.LittleEndian.Uint64(c.take(8)) }
+
+// number is the next n bytes, little-endian, or 0 once the answer is too short.
+func (c *cursor) number(n int) (v uint64) {
+	for i, b := range c.take(n) {
+		v |= uint64(b) << (8 * i)
+	}
+	return v
+}
+func (c *cursor) u8() byte    { return byte(c.number(1)) }
+func (c *cursor) u16() uint16 { return uint16(c.number(2)) }
+func (c *cursor) u32() uint32 { return uint32(c.number(4)) }
+func (c *cursor) u64() uint64 { return c.number(8) }
 
 func decode(kind byte, body []byte) (Answer, error) {
 	c := &cursor{b: body}
