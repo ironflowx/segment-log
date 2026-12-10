@@ -90,6 +90,7 @@ This keeps the server without dependencies, gives group commit many appends from
 
 ## Consequences
 
+- [Issue 224](https://github.com/ironflowx/segment-log/issues/224): the server also bounds a connection's queued answers by bytes. It stops reading requests while they pass one `frame_cap` ([protocol.md](../architecture/protocol.md), step 3). The bytes and their order are unchanged.
 - Accepted by the owner on 2026-11-17 for the 0.1 release ([issue 133](https://github.com/ironflowx/segment-log/issues/133)). [ADR 0063](0063-the-guest-benchmark-shares-pipelined-connections.md) lets answers that are ready together share one write, still in request order. The bytes and their order are unchanged.
 - [ADR 0064](0064-the-0-1-compatibility-promise.md) (Proposed) replaces "the server accepts one version" with range negotiation in protocol version 2, and from 0.1 the server speaks every version from 2 up to its own.
 - The server needs two blocking threads for each connection, and no async runtime.

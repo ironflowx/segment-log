@@ -141,7 +141,9 @@ func StreamHead(stream []byte) Request { return message(KindStreamHead, stream) 
 func Seal() Request                    { return message(KindSeal, nil) }
 
 // Client is one connection. Send may run ahead of Receive (pipelining); answers arrive in the
-// order of the requests.
+// order of the requests. The server stops reading while the answers it has queued pass FrameCap
+// (protocol.md, step 3), so a caller that sends ahead must Receive on another goroutine, or Send
+// can block for good.
 type Client struct {
 	conn     io.ReadWriteCloser
 	reader   *bufio.Reader

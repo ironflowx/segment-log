@@ -304,6 +304,11 @@ pub enum Answer<'a> {
     Failed(Status),
 }
 
+/// The size of the answer to an append of `records` records that commits.
+pub fn append_answer_len(records: usize) -> usize {
+    HEADER_LEN + 10 + 16 * records
+}
+
 /// The whole answer message to a request of `kind` (`MALFORMED_KIND` when it could not be decoded).
 pub fn encode_answer(kind: u8, answer: &Answer) -> Vec<u8> {
     let mut w = Writer::new();
