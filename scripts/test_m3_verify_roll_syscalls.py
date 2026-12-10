@@ -230,7 +230,7 @@ class RollOrder(unittest.TestCase):
     def test_flush_on_another_descriptor_is_rejected(self):
         """Given a group frame flushed on a descriptor that did not write it, when verified, then it rejects it.
 
-        Cases: GROUP-FORMATION
+        Cases: FLUSH-HANDLE
         """
         lines = self.trace()
         frame = self.roll_line(lines, rf'write\(\d+<[^>]*{NEW}>, "(?!SGLG)')
@@ -241,7 +241,7 @@ class RollOrder(unittest.TestCase):
     def test_descriptor_closed_before_the_flush_is_rejected(self):
         """Given a group frame whose descriptor closes before its flush, when verified, then it rejects it.
 
-        Cases: GROUP-FORMATION
+        Cases: FLUSH-HANDLE
         """
         lines = self.trace()
         frame = self.roll_line(lines, rf'write\(\d+<[^>]*{NEW}>, "(?!SGLG)')
@@ -252,7 +252,7 @@ class RollOrder(unittest.TestCase):
     def test_segment_opened_twice_for_writing_is_rejected(self):
         """Given the old segment opened again for its closing run, when verified, then it rejects it.
 
-        Cases: GROUP-FORMATION
+        Cases: FLUSH-HANDLE
         """
         lines = self.trace()
         created = next(x for x in lines if re.search(rf'openat\(.*{OLD}", O_RDWR', x))
@@ -263,7 +263,7 @@ class RollOrder(unittest.TestCase):
     def test_trace_without_close_calls_is_rejected(self):
         """Given a trace taken without `close`, when verified, then it rejects it.
 
-        Cases: GROUP-FORMATION
+        Cases: FLUSH-HANDLE
         """
         self.reject([x for x in self.trace() if ' close(' not in x], 'no close of a segment')
 

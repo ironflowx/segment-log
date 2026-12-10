@@ -163,28 +163,36 @@ fn a_read_after_a_file_is_replaced_reads_the_replacement() {
     });
 }
 
-/// Given real storage with bytes appended to one file and then to another, neither flushed
-/// When the first file's directory entry goes away and both files are flushed
-/// Then each flush succeeds, because it runs on the handle that wrote the file's bytes
+/// Given real files for a sealed segment, the segment a roll just ended and the newest one, with
+/// the sealed one written last
+/// When the last two lose their directory entries, and each is written before either is flushed
+/// Then every write and flush succeeds, because it runs on the handle its file was created with
+/// Cases: FLUSH-HANDLE
 #[test]
-fn a_real_flush_uses_the_handle_that_wrote_while_another_file_is_written() {
+fn the_rolled_and_the_newest_segment_each_keep_their_write_handle() {
     bounded(|| {
         let root =
             std::env::temp_dir().join(format!("segment-log-write-handles-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir(&root).unwrap();
-        let [sealing, active] = ["a", "b"].map(|name| root.join(name));
+        let paths = ["sealed", "rolled", "newest"].map(|name| root.join(name));
+        let [sealed, rolled, newest] = paths.each_ref().map(|path| path.to_str().unwrap());
         let real = Real::default();
-        for path in [&sealing, &active] {
-            call(&real, path.to_str().unwrap(), Op::Create);
+        call(&real, sealed, Op::Create);
+        call(&real, rolled, Op::Create);
+        call(&real, rolled, Op::Append(vec![1]));
+        call(&real, rolled, Op::SyncData);
+        call(&real, sealed, Op::Append(vec![2]));
+        call(&real, sealed, Op::SyncData);
+        call(&real, newest, Op::Create);
+        // From here a call that opened the path again would fail with `NotFound`.
+        for path in [rolled, newest] {
+            std::fs::remove_file(path).unwrap();
         }
-        for path in [&sealing, &active] {
-            call(&real, path.to_str().unwrap(), Op::Append(vec![1, 2, 3]));
-        }
-        // A flush that reopened the path would fail with `NotFound`.
-        std::fs::remove_file(&sealing).unwrap();
-        for path in [&sealing, &active] {
-            call(&real, path.to_str().unwrap(), Op::SyncData);
+        for op in [Op::Append(vec![3]), Op::SyncData] {
+            for path in [rolled, newest] {
+                call(&real, path, op.clone());
+            }
         }
         std::fs::remove_dir_all(root).unwrap();
     });

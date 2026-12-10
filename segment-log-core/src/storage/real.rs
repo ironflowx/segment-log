@@ -17,11 +17,16 @@ pub(crate) struct Real {
 const READ_HANDLES: usize = 8;
 /// The newest segment, and the one the sealer is writing a closing run to (ADR 0067).
 const WRITE_HANDLES: usize = 2;
-fn kept(handles: &[(PathBuf, Arc<File>)], path: &Path) -> Option<Arc<File>> {
+fn find_handle(handles: &[(PathBuf, Arc<File>)], path: &Path) -> Option<Arc<File>> {
     let (_, file) = handles.iter().rev().find(|(kept, _)| kept == path)?;
     Some(file.clone())
 }
-fn keep(handles: &mut Vec<(PathBuf, Arc<File>)>, most: usize, path: PathBuf, file: Arc<File>) {
+fn keep_handle(
+    handles: &mut Vec<(PathBuf, Arc<File>)>,
+    most: usize,
+    path: PathBuf,
+    file: Arc<File>,
+) {
     if handles.len() == most {
         handles.remove(0);
     }
@@ -45,11 +50,11 @@ impl Real {
     ) -> io::Result<T> {
         let file = {
             let mut written = self.written.lock().unwrap();
-            match kept(&written, path) {
+            match find_handle(&written, path) {
                 Some(file) => file,
                 None => {
                     let file = Arc::new(OpenOptions::new().read(true).write(true).open(path)?);
-                    keep(&mut written, WRITE_HANDLES, path.to_owned(), file.clone());
+                    keep_handle(&mut written, WRITE_HANDLES, path.to_owned(), file.clone());
                     file
                 }
             }
@@ -62,7 +67,7 @@ impl Real {
         keep: bool,
         f: impl FnOnce(&File) -> io::Result<T>,
     ) -> io::Result<T> {
-        let written = kept(&self.written.lock().unwrap(), path);
+        let written = find_handle(&self.written.lock().unwrap(), path);
         match written {
             Some(file) => f(&file),
             None if keep => {
@@ -87,7 +92,7 @@ impl Real {
         // need `Create` to drop the handle too.
         let file = Arc::new(File::open(path)?);
         let mut read = self.read.lock().unwrap();
-        keep(&mut read, READ_HANDLES, path.to_owned(), file.clone());
+        keep_handle(&mut read, READ_HANDLES, path.to_owned(), file.clone());
         Ok(file)
     }
 }
@@ -110,7 +115,7 @@ impl Storage for Real {
                     .create_new(true)
                     .open(&path)?;
                 let mut written = self.written.lock().unwrap();
-                keep(&mut written, WRITE_HANDLES, path, Arc::new(file));
+                keep_handle(&mut written, WRITE_HANDLES, path, Arc::new(file));
             }
             Op::Open => {
                 return self.with_readable(&path, false, |file| {

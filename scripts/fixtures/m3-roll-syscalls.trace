@@ -1,213 +1,242 @@
-2993  18:18:59.545289 openat(AT_FDCWD</home/runner/work/segment-log/segment-log>, "/etc/ld.so.cache", O_RDONLY|O_CLOEXEC) = 3</etc/ld.so.cache> <0.000033>
-2993  18:18:59.560988 openat(AT_FDCWD</home/runner/work/segment-log/segment-log>, "/usr/lib/x86_64-linux-gnu/libgcc_s.so.1", O_RDONLY|O_CLOEXEC) = 3</usr/lib/x86_64-linux-gnu/libgcc_s.so.1> <0.000026>
-2993  18:18:59.561433 openat(AT_FDCWD</home/runner/work/segment-log/segment-log>, "/usr/lib/x86_64-linux-gnu/libc.so.6", O_RDONLY|O_CLOEXEC) = 3</usr/lib/x86_64-linux-gnu/libc.so.6> <0.000022>
-2993  18:18:59.563180 openat(AT_FDCWD</home/runner/work/segment-log/segment-log>, "/proc/self/maps", O_RDONLY|O_CLOEXEC) = 3</proc/2993/maps> <0.000034>
-2993  18:18:59.564344 openat(AT_FDCWD</home/runner/work/segment-log/segment-log>, "/proc/self/cgroup", O_RDONLY|O_CLOEXEC) = 3</proc/2993/cgroup> <0.000028>
-2993  18:18:59.564738 openat(AT_FDCWD</home/runner/work/segment-log/segment-log>, "/sys/fs/cgroup/system.slice/hosted-compute-agent.service/cpu.max", O_RDONLY|O_CLOEXEC) = 3</sys/fs/cgroup/system.slice/hosted-compute-agent.service/cpu.max> <0.000028>
-2993  18:18:59.565065 openat(AT_FDCWD</home/runner/work/segment-log/segment-log>, "/sys/fs/cgroup/system.slice/cpu.max", O_RDONLY|O_CLOEXEC) = 3</sys/fs/cgroup/system.slice/cpu.max> <0.000023>
-2993  18:18:59.565382 openat(AT_FDCWD</home/runner/work/segment-log/segment-log>, "/sys/fs/cgroup/cpu.max", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory) <0.000021>
-2993  18:18:59.565507 write(1</home/runner/work/_temp/m3-evidence/roll-phases.log>, "\nrunning 1 test\n", 16) = 16 <0.000037>
-2993  18:18:59.565586 openat(AT_FDCWD</home/runner/work/segment-log/segment-log>, "/proc/self/cgroup", O_RDONLY|O_CLOEXEC) = 3</proc/2993/cgroup> <0.000022>
-2993  18:18:59.565969 openat(AT_FDCWD</home/runner/work/segment-log/segment-log>, "/sys/fs/cgroup/system.slice/hosted-compute-agent.service/cpu.max", O_RDONLY|O_CLOEXEC) = 3</sys/fs/cgroup/system.slice/hosted-compute-agent.service/cpu.max> <0.000023>
-2993  18:18:59.566292 openat(AT_FDCWD</home/runner/work/segment-log/segment-log>, "/sys/fs/cgroup/system.slice/cpu.max", O_RDONLY|O_CLOEXEC) = 3</sys/fs/cgroup/system.slice/cpu.max> <0.000027>
-2993  18:18:59.566600 openat(AT_FDCWD</home/runner/work/segment-log/segment-log>, "/sys/fs/cgroup/cpu.max", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory) <0.000021>
-2994  18:18:59.568243 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "PHASE provision\n", 16) = 16 <0.000025>
-2994  18:18:59.568749 openat(AT_FDCWD</home/runner/work/segment-log/segment-log>, "/tmp/evidence-2993-0", O_RDONLY|O_CLOEXEC) = 3</tmp/evidence-2993-0> <0.000052>
-2994  18:18:59.568904 fsync(3</tmp/evidence-2993-0>) = 0 <0.001426>
-2994  18:18:59.570471 openat(AT_FDCWD</home/runner/work/segment-log/segment-log>, "/tmp", O_RDONLY|O_CLOEXEC) = 3</tmp> <0.000021>
-2994  18:18:59.570536 fsync(3</tmp>)    = 0 <0.000673>
-2994  18:18:59.571326 openat(AT_FDCWD</home/runner/work/segment-log/segment-log>, "/", O_RDONLY|O_CLOEXEC) = 3</> <0.000022>
-2994  18:18:59.571416 fsync(3</>)       = 0 <0.000309>
-2994  18:18:59.571873 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "PHASE create\n", 13) = 13 <0.000020>
-2994  18:18:59.572066 openat(AT_FDCWD</home/runner/work/segment-log/segment-log>, "/tmp/evidence-2993-0/log/LOCK", O_RDWR|O_CREAT|O_EXCL|O_CLOEXEC, 0666) = 3</tmp/evidence-2993-0/log/LOCK> <0.000039>
-2994  18:18:59.572165 openat(AT_FDCWD</home/runner/work/segment-log/segment-log>, "/tmp/evidence-2993-0/log/LOCK", O_RDWR|O_CLOEXEC) = 4</tmp/evidence-2993-0/log/LOCK> <0.000023>
-2994  18:18:59.572326 openat(AT_FDCWD</home/runner/work/segment-log/segment-log>, "/tmp/evidence-2993-0/log", O_RDONLY|O_NONBLOCK|O_CLOEXEC|O_DIRECTORY) = 5</tmp/evidence-2993-0/log> <0.000032>
-2994  18:18:59.572737 openat(AT_FDCWD</home/runner/work/segment-log/segment-log>, "/dev/urandom", O_RDONLY|O_CLOEXEC) = 5</dev/urandom<char 1:9>> <0.000034>
-2994  18:18:59.573006 openat(AT_FDCWD</home/runner/work/segment-log/segment-log>, "/tmp/evidence-2993-0/log/00000000000000000000.seg", O_RDWR|O_CREAT|O_EXCL|O_CLOEXEC, 0666) = 5</tmp/evidence-2993-0/log/00000000000000000000.seg> <0.000024>
-2994  18:18:59.573270 write(5</tmp/evidence-2993-0/log/00000000000000000000.seg>, "SGLG\4\0@\0\234\2242+\232\266\340\365\n\362\254w\253\30F\361\0\0\0\0\0\0\0\0\1\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\200\26T7", 64) = 64 <0.000036>
-2994  18:18:59.573374 fdatasync(5</tmp/evidence-2993-0/log/00000000000000000000.seg>) = 0 <0.000638>
-2994  18:18:59.574055 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "STORAGE ", 8) = 8 <0.000018>
-2994  18:18:59.574141 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "Open.SyncData", 13) = 13 <0.000023>
-2994  18:18:59.574205 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, " path=", 6) = 6 <0.000030>
-2994  18:18:59.574286 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "/tmp/evidence-2993-0/log/00000000000000000000.seg", 49) = 49 <0.000017>
-2994  18:18:59.574370 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, " result=", 8) = 8 <0.000044>
-2994  18:18:59.574456 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "Ok", 2) = 2 <0.000018>
-2994  18:18:59.574530 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "(", 1) = 1 <0.000025>
-2994  18:18:59.574605 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "()", 2) = 2 <0.000030>
-2994  18:18:59.574689 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, ")", 1) = 1 <0.000021>
-2994  18:18:59.574778 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "\n", 1) = 1 <0.000019>
-2994  18:18:59.574890 openat(AT_FDCWD</home/runner/work/segment-log/segment-log>, "/tmp/evidence-2993-0/log", O_RDONLY|O_CLOEXEC) = 3</tmp/evidence-2993-0/log> <0.000022>
-2994  18:18:59.574972 fsync(3</tmp/evidence-2993-0/log>) = 0 <0.000277>
-2994  18:18:59.575349 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "STORAGE ", 8) = 8 <0.000023>
-2994  18:18:59.575414 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "Open.SyncDir", 12) = 12 <0.000021>
-2994  18:18:59.575476 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, " path=", 6) = 6 <0.000021>
-2994  18:18:59.575536 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "/tmp/evidence-2993-0/log", 24) = 24 <0.000021>
-2994  18:18:59.575596 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, " result=", 8) = 8 <0.000023>
-2994  18:18:59.575672 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "Ok", 2) = 2 <0.000025>
-2994  18:18:59.575762 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "(", 1) = 1 <0.000029>
-2994  18:18:59.575862 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "()", 2) = 2 <0.000020>
-2994  18:18:59.575946 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, ")", 1) = 1 <0.000024>
-2994  18:18:59.576019 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "\n", 1) = 1 <0.000037>
-2994  18:18:59.576671 openat(AT_FDCWD</home/runner/work/segment-log/segment-log>, "/proc/self/cgroup", O_RDONLY|O_CLOEXEC) = 3</proc/2993/cgroup> <0.000034>
-2994  18:18:59.577278 openat(AT_FDCWD</home/runner/work/segment-log/segment-log>, "/sys/fs/cgroup/system.slice/hosted-compute-agent.service/cpu.max", O_RDONLY|O_CLOEXEC) = 3</sys/fs/cgroup/system.slice/hosted-compute-agent.service/cpu.max> <0.000039>
-2994  18:18:59.577736 openat(AT_FDCWD</home/runner/work/segment-log/segment-log>, "/sys/fs/cgroup/system.slice/cpu.max", O_RDONLY|O_CLOEXEC) = 3</sys/fs/cgroup/system.slice/cpu.max> <0.000042>
-2994  18:18:59.578210 openat(AT_FDCWD</home/runner/work/segment-log/segment-log>, "/sys/fs/cgroup/cpu.max", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory) <0.000040>
-2994  18:18:59.578451 write(5</tmp/evidence-2993-0/log/00000000000000000000.seg>, "SGLG\4\0@\0\234\2242+\232\266\340\365\n\362\254w\253\30F\361\0\0\0\0\0\0\0\0\1\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\200\26T7", 64) = 64 <0.000020>
-2994  18:18:59.578537 fsync(5</tmp/evidence-2993-0/log/00000000000000000000.seg>) = 0 <0.000472>
-2994  18:18:59.579060 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "STORAGE ", 8) = 8 <0.000029>
-2994  18:18:59.579133 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "Recovery.SyncAll", 16) = 16 <0.000033>
-2994  18:18:59.579207 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, " path=", 6) = 6 <0.000017>
-2994  18:18:59.579293 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "/tmp/evidence-2993-0/log/00000000000000000000.seg", 49) = 49 <0.000022>
-2994  18:18:59.579380 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, " result=", 8) = 8 <0.000044>
-2994  18:18:59.579477 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "Ok", 2) = 2 <0.000037>
-2994  18:18:59.579561 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "(", 1) = 1 <0.000035>
-2994  18:18:59.579650 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "()", 2) = 2 <0.000025>
-2994  18:18:59.579730 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, ")", 1) = 1 <0.000029>
-2994  18:18:59.579812 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "\n", 1) = 1 <0.000052>
-2994  18:18:59.579919 openat(AT_FDCWD</home/runner/work/segment-log/segment-log>, "/tmp/evidence-2993-0/log", O_RDONLY|O_CLOEXEC) = 3</tmp/evidence-2993-0/log> <0.000033>
-2994  18:18:59.579996 fsync(3</tmp/evidence-2993-0/log>) = 0 <0.000258>
-2994  18:18:59.580329 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "STORAGE ", 8) = 8 <0.000036>
-2994  18:18:59.580424 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "Recovery.SyncDir", 16) = 16 <0.000031>
-2994  18:18:59.580507 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, " path=", 6) = 6 <0.000019>
-2994  18:18:59.580558 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "/tmp/evidence-2993-0/log", 24) = 24 <0.000025>
-2994  18:18:59.580620 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, " result=", 8) = 8 <0.000020>
-2994  18:18:59.580668 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "Ok", 2) = 2 <0.000019>
-2994  18:18:59.580723 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "(", 1) = 1 <0.000019>
-2994  18:18:59.580774 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "()", 2) = 2 <0.000028>
-2994  18:18:59.580852 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, ")", 1) = 1 <0.000026>
-2994  18:18:59.580914 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "\n", 1) = 1 <0.000019>
-2994  18:18:59.580968 openat(AT_FDCWD</home/runner/work/segment-log/segment-log>, "/tmp/evidence-2993-0", O_RDONLY|O_CLOEXEC) = 3</tmp/evidence-2993-0> <0.000023>
-2994  18:18:59.581027 fsync(3</tmp/evidence-2993-0>) = 0 <0.000244>
-2994  18:18:59.581356 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "STORAGE ", 8) = 8 <0.000022>
-2994  18:18:59.581415 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "Recovery.SyncDir", 16) = 16 <0.000020>
-2994  18:18:59.581467 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, " path=", 6) = 6 <0.000026>
-2994  18:18:59.581525 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "/tmp/evidence-2993-0", 20) = 20 <0.000020>
-2994  18:18:59.581573 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, " result=", 8) = 8 <0.000026>
-2994  18:18:59.581630 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "Ok", 2) = 2 <0.000021>
-2994  18:18:59.581689 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "(", 1) = 1 <0.000021>
-2994  18:18:59.581744 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "()", 2) = 2 <0.000019>
-2994  18:18:59.581797 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, ")", 1) = 1 <0.000020>
-2994  18:18:59.581866 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "\n", 1) = 1 <0.000260>
-2994  18:18:59.582746 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "PHASE commit-0\n", 15) = 15 <0.000048>
-2996  18:18:59.584073 write(5</tmp/evidence-2993-0/log/00000000000000000000.seg>, "H\4\0\0\300\312s\200\1\0\0\0\1\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\1\0\0\0\177h;\36\242\1\0\0\10\0\20\0\0\4\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ"..., 1104) = 1104 <0.000018>
-2996  18:18:59.584174 fdatasync(5</tmp/evidence-2993-0/log/00000000000000000000.seg>) = 0 <0.000447>
-2996  18:18:59.584676 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "STORAGE ", 8) = 8 <0.000032>
-2996  18:18:59.584767 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "Group.SyncData", 14) = 14 <0.000036>
-2996  18:18:59.584848 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, " path=", 6) = 6 <0.000038>
-2996  18:18:59.584941 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "/tmp/evidence-2993-0/log/00000000000000000000.seg", 49) = 49 <0.000039>
-2996  18:18:59.585018 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, " result=", 8) = 8 <0.000021>
-2996  18:18:59.585074 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "Ok", 2) = 2 <0.000044>
-2996  18:18:59.585172 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "(", 1) = 1 <0.000027>
-2996  18:18:59.585224 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "()", 2) = 2 <0.000029>
-2996  18:18:59.585305 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, ")", 1) = 1 <0.000044>
-2996  18:18:59.585390 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "\n", 1) = 1 <0.000022>
-2994  18:18:59.585528 openat(AT_FDCWD</home/runner/work/segment-log/segment-log>, "/tmp/evidence-2993-0/log", O_RDONLY|O_NONBLOCK|O_CLOEXEC|O_DIRECTORY) = 3</tmp/evidence-2993-0/log> <0.000027>
-2994  18:18:59.585816 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "PHASE roll\n", 11) = 11 <0.000035>
-2996  18:18:59.586128 openat(AT_FDCWD</home/runner/work/segment-log/segment-log>, "/tmp/evidence-2993-0/log/00000000000000000001.seg", O_RDWR|O_CREAT|O_EXCL|O_CLOEXEC, 0666) = 3</tmp/evidence-2993-0/log/00000000000000000001.seg> <0.000045>
-2996  18:18:59.586315 write(3</tmp/evidence-2993-0/log/00000000000000000001.seg>, "SGLG\4\0@\0\234\2242+\232\266\340\365\n\362\254w\253\30F\361\1\0\0\0\0\0\0\0\1\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0<\255\230\4", 64) = 64 <0.000025>
-2996  18:18:59.586394 fdatasync(3</tmp/evidence-2993-0/log/00000000000000000001.seg>) = 0 <0.000614>
-2996  18:18:59.587062 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "STORAGE ", 8) = 8 <0.000019>
-2996  18:18:59.587111 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "Roll.SyncData", 13) = 13 <0.000031>
-2996  18:18:59.587195 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, " path=", 6) = 6 <0.000028>
-2996  18:18:59.587274 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "/tmp/evidence-2993-0/log/00000000000000000001.seg", 49) = 49 <0.000029>
-2996  18:18:59.587343 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, " result=", 8) = 8 <0.000030>
-2996  18:18:59.587426 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "Ok", 2) = 2 <0.000022>
-2996  18:18:59.587487 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "(", 1) = 1 <0.000039>
-2996  18:18:59.587578 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "()", 2) = 2 <0.000029>
-2996  18:18:59.587673 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, ")", 1) = 1 <0.000023>
-2996  18:18:59.587751 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "\n", 1) = 1 <0.000041>
-2996  18:18:59.587858 openat(AT_FDCWD</home/runner/work/segment-log/segment-log>, "/tmp/evidence-2993-0/log", O_RDONLY|O_CLOEXEC) = 5</tmp/evidence-2993-0/log> <0.000049>
-2996  18:18:59.587947 fsync(5</tmp/evidence-2993-0/log>) = 0 <0.000276>
-2996  18:18:59.588324 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "STORAGE ", 8) = 8 <0.000024>
-2996  18:18:59.588415 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "Roll.SyncDir", 12) = 12 <0.000017>
-2996  18:18:59.588492 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, " path=", 6) = 6 <0.000017>
-2996  18:18:59.588564 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "/tmp/evidence-2993-0/log", 24) = 24 <0.000038>
-2996  18:18:59.588652 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, " result=", 8) = 8 <0.000020>
-2996  18:18:59.588727 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "Ok", 2) = 2 <0.000023>
-2996  18:18:59.588812 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "(", 1) = 1 <0.000036>
-2996  18:18:59.588898 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "()", 2) = 2 <0.000036>
-2996  18:18:59.588986 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, ")", 1) = 1 <0.000021>
-2996  18:18:59.589071 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "\n", 1) = 1 <0.000036>
-2996  18:18:59.589178 openat(AT_FDCWD</home/runner/work/segment-log/segment-log>, "/tmp/evidence-2993-0/log/00000000000000000000.seg", O_RDWR|O_CLOEXEC) = 5</tmp/evidence-2993-0/log/00000000000000000000.seg> <0.000022>
-2996  18:18:59.589383 write(5</tmp/evidence-2993-0/log/00000000000000000000.seg>, "H\v\0\0\363\23o3\5\0\0\0\1\0\0\0\0\0\0\0\1\0\0\0\0\0\0\0\1\0\0\0\2\37\nO\307\0(\270\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0 \200\0\214\0\10\0\0\0\0\0\0\1\0\0\0\0\2\0\0\0\20\0\0\0\0\0@\0\0\0\2\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0"..., 2896) = 2896 <0.000046>
-2996  18:18:59.589556 write(5</tmp/evidence-2993-0/log/00000000000000000000.seg>, "\30\20\0\0\1`\216\247\6\0\0\0\1\0\0\0\0\0\0\0\1\0\0\0\0\0\0\0\1\0\0\0\2\37\nO\307\0(\270@\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0"..., 4128) = 4128 <0.000030>
-2996  18:18:59.589639 fdatasync(5</tmp/evidence-2993-0/log/00000000000000000000.seg>) = 0 <0.000786>
-2996  18:18:59.590482 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "STORAGE ", 8) = 8 <0.000019>
-2996  18:18:59.590558 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "Roll.SyncData", 13) = 13 <0.000040>
-2996  18:18:59.590624 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, " path=", 6) = 6 <0.000016>
-2996  18:18:59.590666 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "/tmp/evidence-2993-0/log/00000000000000000000.seg", 49) = 49 <0.000017>
-2996  18:18:59.590721 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, " result=", 8) = 8 <0.000019>
-2996  18:18:59.590785 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "Ok", 2) = 2 <0.000025>
-2996  18:18:59.590842 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "(", 1) = 1 <0.000027>
-2996  18:18:59.590899 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "()", 2) = 2 <0.000022>
-2996  18:18:59.590983 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, ")", 1) = 1 <0.000027>
-2996  18:18:59.591048 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "\n", 1) = 1 <0.000028>
-2996  18:18:59.591205 write(5</tmp/evidence-2993-0/log/00000000000000000000.seg>, "D\0\0\0\200\231c\366\2\0\0\0\1\0\0\0\0\0\0\0\1\0\0\0\0\0\0\0\1\0\0\0\220\4\0\0\0\0\0\0\10\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0@\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0", 76) = 76 <0.000048>
-2996  18:18:59.591335 write(5</tmp/evidence-2993-0/log/00000000000000000000.seg>, " \0\0\0\207i\343\333\4\0\0\0\1\0\0\0\0\0\0\0\1\0\0\0\0\0\0\0\0\0\0\0\0 \0\0\0\0\0\0", 40) = 40 <0.000036>
-2996  18:18:59.591411 fdatasync(5</tmp/evidence-2993-0/log/00000000000000000000.seg>) = 0 <0.000568>
-2996  18:18:59.592013 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "STORAGE ", 8) = 8 <0.000046>
-2996  18:18:59.592098 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "Roll.SyncData", 13) = 13 <0.000029>
-2996  18:18:59.592154 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, " path=", 6) = 6 <0.000030>
-2996  18:18:59.592238 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "/tmp/evidence-2993-0/log/00000000000000000000.seg", 49) = 49 <0.000044>
-2996  18:18:59.592310 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, " result=", 8) = 8 <0.000043>
-2996  18:18:59.592409 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "Ok", 2) = 2 <0.000020>
-2996  18:18:59.592484 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "(", 1) = 1 <0.000026>
-2996  18:18:59.592552 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "()", 2) = 2 <0.000043>
-2996  18:18:59.592635 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, ")", 1) = 1 <0.000018>
-2996  18:18:59.592693 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "\n", 1) = 1 <0.000016>
-2996  18:18:59.592892 openat(AT_FDCWD</home/runner/work/segment-log/segment-log>, "/tmp/evidence-2993-0/log/00000000000000000001.seg", O_RDWR|O_CLOEXEC) = 3</tmp/evidence-2993-0/log/00000000000000000001.seg> <0.000034>
-2996  18:18:59.593046 write(3</tmp/evidence-2993-0/log/00000000000000000001.seg>, "H\1\0\0=\261\217\236\1\0\0\0\1\0\0\0\0\0\0\0\1\0\0\0\0\0\0\0\1\0\0\0\210h;\36\242\1\0\0\10\0\20\0\0\1\0\0\1\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\1\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\1\0\0\0\0\0\0\0ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ"..., 336) = 336 <0.000018>
-2996  18:18:59.593119 fdatasync(3</tmp/evidence-2993-0/log/00000000000000000001.seg>) = 0 <0.000421>
-2996  18:18:59.593567 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "STORAGE ", 8) = 8 <0.000024>
-2996  18:18:59.593643 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "Group.SyncData", 14) = 14 <0.000030>
-2996  18:18:59.593698 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, " path=", 6) = 6 <0.000022>
-2996  18:18:59.593764 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "/tmp/evidence-2993-0/log/00000000000000000001.seg", 49) = 49 <0.000017>
-2996  18:18:59.593821 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, " result=", 8) = 8 <0.000038>
-2996  18:18:59.593908 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "Ok", 2) = 2 <0.000022>
-2996  18:18:59.593986 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "(", 1) = 1 <0.000027>
-2996  18:18:59.594075 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "()", 2) = 2 <0.000037>
-2996  18:18:59.594167 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, ")", 1) = 1 <0.000037>
-2996  18:18:59.594258 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "\n", 1) = 1 <0.000022>
-2994  18:18:59.594429 openat(AT_FDCWD</home/runner/work/segment-log/segment-log>, "/tmp/evidence-2993-0/log", O_RDONLY|O_NONBLOCK|O_CLOEXEC|O_DIRECTORY) = 5</tmp/evidence-2993-0/log> <0.000021>
-2994  18:18:59.594673 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "PHASE commit-1\n", 15) = 15 <0.000021>
-2996  18:18:59.595919 write(3</tmp/evidence-2993-0/log/00000000000000000001.seg>, "H\1\0\0(\266\"\237\1\0\0\0\1\0\0\0\0\0\0\0\2\0\0\0\0\0\0\0\1\0\0\0\213h;\36\242\1\0\0\10\0\20\0\0\1\0\0\2\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\2\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\2\0\0\0\0\0\0\0ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ"..., 336) = 336 <0.000029>
-2996  18:18:59.595982 fdatasync(3</tmp/evidence-2993-0/log/00000000000000000001.seg>) = 0 <0.000397>
-2996  18:18:59.596436 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "STORAGE ", 8) = 8 <0.000032>
-2996  18:18:59.596511 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "Group.SyncData", 14) = 14 <0.000026>
-2996  18:18:59.596590 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, " path=", 6) = 6 <0.000033>
-2996  18:18:59.596665 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "/tmp/evidence-2993-0/log/00000000000000000001.seg", 49) = 49 <0.000038>
-2996  18:18:59.596755 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, " result=", 8) = 8 <0.000036>
-2996  18:18:59.596845 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "Ok", 2) = 2 <0.000045>
-2996  18:18:59.596953 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "(", 1) = 1 <0.000043>
-2996  18:18:59.597021 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "()", 2) = 2 <0.000027>
-2996  18:18:59.597099 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, ")", 1) = 1 <0.000045>
-2996  18:18:59.597185 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "\n", 1) = 1 <0.000030>
-2994  18:18:59.597330 openat(AT_FDCWD</home/runner/work/segment-log/segment-log>, "/tmp/evidence-2993-0/log", O_RDONLY|O_NONBLOCK|O_CLOEXEC|O_DIRECTORY) = 5</tmp/evidence-2993-0/log> <0.000025>
-2994  18:18:59.597593 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "PHASE done\n", 11) = 11 <0.000025>
-2996  18:18:59.597898 write(3</tmp/evidence-2993-0/log/00000000000000000001.seg>, "\30\0\0\0001\3#B\7\0\0\0\1\0\0\0\0\0\0\0\3\0\0\0\0\0\0\0\0\0\0\0", 32) = 32 <0.000032>
-2996  18:18:59.597981 fdatasync(3</tmp/evidence-2993-0/log/00000000000000000001.seg>) = 0 <0.000372>
-2996  18:18:59.598407 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "STORAGE ", 8) = 8 <0.000039>
-2996  18:18:59.598498 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "Close.SyncData", 14) = 14 <0.000027>
-2996  18:18:59.598579 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, " path=", 6) = 6 <0.000043>
-2996  18:18:59.598674 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "/tmp/evidence-2993-0/log/00000000000000000001.seg", 49) = 49 <0.000044>
-2996  18:18:59.598775 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, " result=", 8) = 8 <0.000024>
-2996  18:18:59.598868 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "Ok", 2) = 2 <0.000030>
-2996  18:18:59.598926 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "(", 1) = 1 <0.000023>
-2996  18:18:59.599012 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "()", 2) = 2 <0.000022>
-2996  18:18:59.599085 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, ")", 1) = 1 <0.000023>
-2996  18:18:59.599164 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "\n", 1) = 1 <0.000036>
-2996  18:18:59.599745 +++ exited with 0 +++
-2994  18:18:59.599994 openat(AT_FDCWD</home/runner/work/segment-log/segment-log>, "/tmp/evidence-2993-0", O_RDONLY|O_NOFOLLOW|O_CLOEXEC|O_DIRECTORY) = 3</tmp/evidence-2993-0> <0.000030>
-2994  18:18:59.600275 openat(3</tmp/evidence-2993-0>, "log", O_RDONLY|O_NOFOLLOW|O_CLOEXEC|O_DIRECTORY) = 4</tmp/evidence-2993-0/log> <0.000020>
-2995  18:18:59.602127 +++ exited with 0 +++
-2994  18:18:59.602498 +++ exited with 0 +++
-2993  18:18:59.602521 write(1</home/runner/work/_temp/m3-evidence/roll-phases.log>, "test acceptance::evidence::real_storage_roll_phases ... ", 56) = 56 <0.000024>
-2993  18:18:59.602583 write(1</home/runner/work/_temp/m3-evidence/roll-phases.log>, "ok", 2) = 2 <0.000020>
-2993  18:18:59.602639 write(1</home/runner/work/_temp/m3-evidence/roll-phases.log>, "\n", 1) = 1 <0.000021>
-2993  18:18:59.602699 write(1</home/runner/work/_temp/m3-evidence/roll-phases.log>, "\n", 1) = 1 <0.000021>
-2993  18:18:59.602759 write(1</home/runner/work/_temp/m3-evidence/roll-phases.log>, "test result: ", 13) = 13 <0.000023>
-2993  18:18:59.602819 write(1</home/runner/work/_temp/m3-evidence/roll-phases.log>, "ok", 2) = 2 <0.000039>
-2993  18:18:59.602930 write(1</home/runner/work/_temp/m3-evidence/roll-phases.log>, ". 1 passed; 0 failed; 0 ignored; 0 measured; 321 filtered out", 61) = 61 <0.000029>
-2993  18:18:59.603017 write(1</home/runner/work/_temp/m3-evidence/roll-phases.log>, "; finished in 0.04s", 19) = 19 <0.000019>
-2993  18:18:59.603089 write(1</home/runner/work/_temp/m3-evidence/roll-phases.log>, "\n\n", 2) = 2 <0.000023>
-2993  18:18:59.603481 +++ exited with 0 +++
+2967  02:26:24.509270 openat(AT_FDCWD</home/runner/work/segment-log/segment-log>, "/etc/ld.so.cache", O_RDONLY|O_CLOEXEC) = 3</etc/ld.so.cache> <0.000028>
+2967  02:26:24.513085 close(3</etc/ld.so.cache>) = 0 <0.000018>
+2967  02:26:24.513166 openat(AT_FDCWD</home/runner/work/segment-log/segment-log>, "/usr/lib/x86_64-linux-gnu/libgcc_s.so.1", O_RDONLY|O_CLOEXEC) = 3</usr/lib/x86_64-linux-gnu/libgcc_s.so.1> <0.000025>
+2967  02:26:24.513416 close(3</usr/lib/x86_64-linux-gnu/libgcc_s.so.1>) = 0 <0.000004>
+2967  02:26:24.513431 openat(AT_FDCWD</home/runner/work/segment-log/segment-log>, "/usr/lib/x86_64-linux-gnu/libc.so.6", O_RDONLY|O_CLOEXEC) = 3</usr/lib/x86_64-linux-gnu/libc.so.6> <0.000005>
+2967  02:26:24.513552 close(3</usr/lib/x86_64-linux-gnu/libc.so.6>) = 0 <0.000004>
+2967  02:26:24.514164 openat(AT_FDCWD</home/runner/work/segment-log/segment-log>, "/proc/self/maps", O_RDONLY|O_CLOEXEC) = 3</proc/2967/maps> <0.000019>
+2967  02:26:24.514310 close(3</proc/2967/maps>) = 0 <0.000004>
+2967  02:26:24.514474 openat(AT_FDCWD</home/runner/work/segment-log/segment-log>, "/proc/self/cgroup", O_RDONLY|O_CLOEXEC) = 3</proc/2967/cgroup> <0.000006>
+2967  02:26:24.514530 close(3</proc/2967/cgroup>) = 0 <0.000003>
+2967  02:26:24.514559 openat(AT_FDCWD</home/runner/work/segment-log/segment-log>, "/sys/fs/cgroup/system.slice/hosted-compute-agent.service/cpu.max", O_RDONLY|O_CLOEXEC) = 3</sys/fs/cgroup/system.slice/hosted-compute-agent.service/cpu.max> <0.000008>
+2967  02:26:24.514611 close(3</sys/fs/cgroup/system.slice/hosted-compute-agent.service/cpu.max>) = 0 <0.000004>
+2967  02:26:24.514624 openat(AT_FDCWD</home/runner/work/segment-log/segment-log>, "/sys/fs/cgroup/system.slice/cpu.max", O_RDONLY|O_CLOEXEC) = 3</sys/fs/cgroup/system.slice/cpu.max> <0.000005>
+2967  02:26:24.514670 close(3</sys/fs/cgroup/system.slice/cpu.max>) = 0 <0.000004>
+2967  02:26:24.514684 openat(AT_FDCWD</home/runner/work/segment-log/segment-log>, "/sys/fs/cgroup/cpu.max", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory) <0.000004>
+2967  02:26:24.514720 write(1</home/runner/work/_temp/m3-evidence/roll-phases.log>, "\nrunning 1 test\n", 16) = 16 <0.000012>
+2967  02:26:24.514746 openat(AT_FDCWD</home/runner/work/segment-log/segment-log>, "/proc/self/cgroup", O_RDONLY|O_CLOEXEC) = 3</proc/2967/cgroup> <0.000004>
+2967  02:26:24.514793 close(3</proc/2967/cgroup>) = 0 <0.000004>
+2967  02:26:24.514816 openat(AT_FDCWD</home/runner/work/segment-log/segment-log>, "/sys/fs/cgroup/system.slice/hosted-compute-agent.service/cpu.max", O_RDONLY|O_CLOEXEC) = 3</sys/fs/cgroup/system.slice/hosted-compute-agent.service/cpu.max> <0.000005>
+2967  02:26:24.514860 close(3</sys/fs/cgroup/system.slice/hosted-compute-agent.service/cpu.max>) = 0 <0.000004>
+2967  02:26:24.514874 openat(AT_FDCWD</home/runner/work/segment-log/segment-log>, "/sys/fs/cgroup/system.slice/cpu.max", O_RDONLY|O_CLOEXEC) = 3</sys/fs/cgroup/system.slice/cpu.max> <0.000009>
+2967  02:26:24.514923 close(3</sys/fs/cgroup/system.slice/cpu.max>) = 0 <0.000004>
+2967  02:26:24.514936 openat(AT_FDCWD</home/runner/work/segment-log/segment-log>, "/sys/fs/cgroup/cpu.max", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory) <0.000004>
+2968  02:26:24.515329 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "PHASE provision\n", 16) = 16 <0.000012>
+2968  02:26:24.515528 openat(AT_FDCWD</home/runner/work/segment-log/segment-log>, "/tmp/evidence-2967-0", O_RDONLY|O_CLOEXEC) = 3</tmp/evidence-2967-0> <0.000015>
+2968  02:26:24.515564 fsync(3</tmp/evidence-2967-0>) = 0 <0.000810>
+2968  02:26:24.516419 close(3</tmp/evidence-2967-0>) = 0 <0.000022>
+2968  02:26:24.516492 openat(AT_FDCWD</home/runner/work/segment-log/segment-log>, "/tmp", O_RDONLY|O_CLOEXEC) = 3</tmp> <0.000021>
+2968  02:26:24.516557 fsync(3</tmp>)    = 0 <0.000185>
+2968  02:26:24.516785 close(3</tmp>)    = 0 <0.000019>
+2968  02:26:24.516840 openat(AT_FDCWD</home/runner/work/segment-log/segment-log>, "/", O_RDONLY|O_CLOEXEC) = 3</> <0.000021>
+2968  02:26:24.516905 fsync(3</>)       = 0 <0.000018>
+2968  02:26:24.516957 close(3</>)       = 0 <0.000019>
+2968  02:26:24.517038 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "PHASE create\n", 13) = 13 <0.000026>
+2968  02:26:24.517190 openat(AT_FDCWD</home/runner/work/segment-log/segment-log>, "/tmp/evidence-2967-0/log/LOCK", O_RDWR|O_CREAT|O_EXCL|O_CLOEXEC, 0666) = 3</tmp/evidence-2967-0/log/LOCK> <0.000020>
+2968  02:26:24.517249 openat(AT_FDCWD</home/runner/work/segment-log/segment-log>, "/tmp/evidence-2967-0/log/LOCK", O_RDWR|O_CLOEXEC) = 4</tmp/evidence-2967-0/log/LOCK> <0.000023>
+2968  02:26:24.517376 openat(AT_FDCWD</home/runner/work/segment-log/segment-log>, "/tmp/evidence-2967-0/log", O_RDONLY|O_NONBLOCK|O_CLOEXEC|O_DIRECTORY) = 5</tmp/evidence-2967-0/log> <0.000022>
+2968  02:26:24.517591 close(5</tmp/evidence-2967-0/log>) = 0 <0.000006>
+2968  02:26:24.517624 openat(AT_FDCWD</home/runner/work/segment-log/segment-log>, "/dev/urandom", O_RDONLY|O_CLOEXEC) = 5</dev/urandom<char 1:9>> <0.000008>
+2968  02:26:24.517734 close(5</dev/urandom<char 1:9>>) = 0 <0.000019>
+2968  02:26:24.517800 openat(AT_FDCWD</home/runner/work/segment-log/segment-log>, "/tmp/evidence-2967-0/log/00000000000000000000.seg", O_RDWR|O_CREAT|O_EXCL|O_CLOEXEC, 0666) = 5</tmp/evidence-2967-0/log/00000000000000000000.seg> <0.000026>
+2968  02:26:24.517934 write(5</tmp/evidence-2967-0/log/00000000000000000000.seg>, "SGLG\4\0@\0\3225\332\306?_h\344\230\276\340\273\332g\30H\0\0\0\0\0\0\0\0\1\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\366\373\0\206", 64) = 64 <0.000026>
+2968  02:26:24.517998 fdatasync(5</tmp/evidence-2967-0/log/00000000000000000000.seg>) = 0 <0.000297>
+2968  02:26:24.518332 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "STORAGE ", 8) = 8 <0.000024>
+2968  02:26:24.518395 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "Open.SyncData", 13) = 13 <0.000022>
+2968  02:26:24.518456 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, " path=", 6) = 6 <0.000021>
+2968  02:26:24.518519 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "/tmp/evidence-2967-0/log/00000000000000000000.seg", 49) = 49 <0.000022>
+2968  02:26:24.518577 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, " result=", 8) = 8 <0.000019>
+2968  02:26:24.518641 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "Ok", 2) = 2 <0.000021>
+2968  02:26:24.518705 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "(", 1) = 1 <0.000021>
+2968  02:26:24.518767 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "()", 2) = 2 <0.000021>
+2968  02:26:24.518828 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, ")", 1) = 1 <0.000021>
+2968  02:26:24.518890 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "\n", 1) = 1 <0.000021>
+2968  02:26:24.518955 openat(AT_FDCWD</home/runner/work/segment-log/segment-log>, "/tmp/evidence-2967-0/log", O_RDONLY|O_CLOEXEC) = 6</tmp/evidence-2967-0/log> <0.000024>
+2968  02:26:24.519017 fsync(6</tmp/evidence-2967-0/log>) = 0 <0.000106>
+2968  02:26:24.519167 close(6</tmp/evidence-2967-0/log>) = 0 <0.000020>
+2968  02:26:24.519226 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "STORAGE ", 8) = 8 <0.000024>
+2968  02:26:24.519287 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "Open.SyncDir", 12) = 12 <0.000013>
+2968  02:26:24.519319 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, " path=", 6) = 6 <0.000021>
+2968  02:26:24.519393 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "/tmp/evidence-2967-0/log", 24) = 24 <0.000030>
+2968  02:26:24.519461 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, " result=", 8) = 8 <0.000022>
+2968  02:26:24.519521 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "Ok", 2) = 2 <0.000021>
+2968  02:26:24.519582 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "(", 1) = 1 <0.000021>
+2968  02:26:24.519643 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "()", 2) = 2 <0.000022>
+2968  02:26:24.519703 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, ")", 1) = 1 <0.000021>
+2968  02:26:24.519764 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "\n", 1) = 1 <0.000021>
+2968  02:26:24.520188 openat(AT_FDCWD</home/runner/work/segment-log/segment-log>, "/proc/self/cgroup", O_RDONLY|O_CLOEXEC) = 6</proc/2967/cgroup> <0.000027>
+2968  02:26:24.520421 close(6</proc/2967/cgroup>) = 0 <0.000021>
+2968  02:26:24.520539 openat(AT_FDCWD</home/runner/work/segment-log/segment-log>, "/sys/fs/cgroup/system.slice/hosted-compute-agent.service/cpu.max", O_RDONLY|O_CLOEXEC) = 6</sys/fs/cgroup/system.slice/hosted-compute-agent.service/cpu.max> <0.000026>
+2968  02:26:24.520715 close(6</sys/fs/cgroup/system.slice/hosted-compute-agent.service/cpu.max>) = 0 <0.000006>
+2968  02:26:24.520748 openat(AT_FDCWD</home/runner/work/segment-log/segment-log>, "/sys/fs/cgroup/system.slice/cpu.max", O_RDONLY|O_CLOEXEC) = 6</sys/fs/cgroup/system.slice/cpu.max> <0.000007>
+2968  02:26:24.520817 close(6</sys/fs/cgroup/system.slice/cpu.max>) = 0 <0.000004>
+2968  02:26:24.520832 openat(AT_FDCWD</home/runner/work/segment-log/segment-log>, "/sys/fs/cgroup/cpu.max", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory) <0.000006>
+2968  02:26:24.520872 write(5</tmp/evidence-2967-0/log/00000000000000000000.seg>, "SGLG\4\0@\0\3225\332\306?_h\344\230\276\340\273\332g\30H\0\0\0\0\0\0\0\0\1\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\366\373\0\206", 64) = 64 <0.000006>
+2968  02:26:24.520890 fsync(5</tmp/evidence-2967-0/log/00000000000000000000.seg>) = 0 <0.000085>
+2968  02:26:24.520985 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "STORAGE ", 8) = 8 <0.000019>
+2968  02:26:24.521016 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "Recovery.SyncAll", 16) = 16 <0.000016>
+2968  02:26:24.521043 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, " path=", 6) = 6 <0.000017>
+2968  02:26:24.521077 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "/tmp/evidence-2967-0/log/00000000000000000000.seg", 49) = 49 <0.000011>
+2968  02:26:24.521108 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, " result=", 8) = 8 <0.000020>
+2968  02:26:24.521164 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "Ok", 2) = 2 <0.000014>
+2968  02:26:24.521202 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "(", 1) = 1 <0.000018>
+2968  02:26:24.521235 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "()", 2) = 2 <0.000013>
+2968  02:26:24.521259 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, ")", 1) = 1 <0.000019>
+2968  02:26:24.521294 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "\n", 1) = 1 <0.000011>
+2968  02:26:24.521318 openat(AT_FDCWD</home/runner/work/segment-log/segment-log>, "/tmp/evidence-2967-0/log", O_RDONLY|O_CLOEXEC) = 6</tmp/evidence-2967-0/log> <0.000005>
+2968  02:26:24.521335 fsync(6</tmp/evidence-2967-0/log>) = 0 <0.000052>
+2968  02:26:24.521397 close(6</tmp/evidence-2967-0/log>) = 0 <0.000020>
+2968  02:26:24.521436 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "STORAGE ", 8) = 8 <0.000022>
+2968  02:26:24.521503 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "Recovery.SyncDir", 16) = 16 <0.000023>
+2968  02:26:24.521569 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, " path=", 6) = 6 <0.000021>
+2968  02:26:24.521634 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "/tmp/evidence-2967-0/log", 24) = 24 <0.000020>
+2968  02:26:24.521692 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, " result=", 8) = 8 <0.000021>
+2968  02:26:24.521754 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "Ok", 2) = 2 <0.000020>
+2968  02:26:24.521816 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "(", 1) = 1 <0.000024>
+2968  02:26:24.521877 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "()", 2) = 2 <0.000019>
+2968  02:26:24.521936 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, ")", 1) = 1 <0.000021>
+2968  02:26:24.521997 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "\n", 1) = 1 <0.000021>
+2968  02:26:24.522063 openat(AT_FDCWD</home/runner/work/segment-log/segment-log>, "/tmp/evidence-2967-0", O_RDONLY|O_CLOEXEC) = 6</tmp/evidence-2967-0> <0.000020>
+2968  02:26:24.522124 fsync(6</tmp/evidence-2967-0>) = 0 <0.000111>
+2968  02:26:24.522267 close(6</tmp/evidence-2967-0>) = 0 <0.000006>
+2968  02:26:24.522301 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "STORAGE ", 8) = 8 <0.000026>
+2968  02:26:24.522361 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "Recovery.SyncDir", 16) = 16 <0.000021>
+2968  02:26:24.522420 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, " path=", 6) = 6 <0.000021>
+2968  02:26:24.522482 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "/tmp/evidence-2967-0", 20) = 20 <0.000020>
+2968  02:26:24.522542 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, " result=", 8) = 8 <0.000021>
+2968  02:26:24.522604 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "Ok", 2) = 2 <0.000020>
+2968  02:26:24.522664 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "(", 1) = 1 <0.000020>
+2968  02:26:24.522726 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "()", 2) = 2 <0.000020>
+2968  02:26:24.522787 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, ")", 1) = 1 <0.000021>
+2968  02:26:24.522839 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "\n", 1) = 1 <0.000007>
+2968  02:26:24.523216 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "PHASE commit-0\n", 15) = 15 <0.000007>
+2970  02:26:24.524338 write(5</tmp/evidence-2967-0/log/00000000000000000000.seg>, "H\4\0\0\4\10\0\272\1\0\0\0\1\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\1\0\0\0\214\366\305]\242\1\0\0\10\0\20\0\0\4\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ"..., 1104) = 1104 <0.000018>
+2970  02:26:24.524376 fdatasync(5</tmp/evidence-2967-0/log/00000000000000000000.seg>) = 0 <0.000134>
+2970  02:26:24.524523 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "STORAGE ", 8) = 8 <0.000016>
+2970  02:26:24.524560 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "Group.SyncData", 14) = 14 <0.000016>
+2970  02:26:24.524588 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, " path=", 6) = 6 <0.000018>
+2970  02:26:24.524624 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "/tmp/evidence-2967-0/log/00000000000000000000.seg", 49) = 49 <0.000011>
+2970  02:26:24.524647 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, " result=", 8) = 8 <0.000016>
+2970  02:26:24.524674 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "Ok", 2) = 2 <0.000012>
+2970  02:26:24.524705 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "(", 1) = 1 <0.000009>
+2970  02:26:24.524733 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "()", 2) = 2 <0.000007>
+2970  02:26:24.524761 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, ")", 1) = 1 <0.000007>
+2970  02:26:24.524789 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "\n", 1) = 1 <0.000007>
+2968  02:26:24.524862 openat(AT_FDCWD</home/runner/work/segment-log/segment-log>, "/tmp/evidence-2967-0/log", O_RDONLY|O_NONBLOCK|O_CLOEXEC|O_DIRECTORY) = 6</tmp/evidence-2967-0/log> <0.000010>
+2968  02:26:24.524939 close(6</tmp/evidence-2967-0/log>) = 0 <0.000004>
+2968  02:26:24.524954 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "PHASE roll\n", 11) = 11 <0.000005>
+2970  02:26:24.525017 openat(AT_FDCWD</home/runner/work/segment-log/segment-log>, "/tmp/evidence-2967-0/log/00000000000000000001.seg", O_RDWR|O_CREAT|O_EXCL|O_CLOEXEC, 0666) = 6</tmp/evidence-2967-0/log/00000000000000000001.seg> <0.000018>
+2970  02:26:24.525051 close(3</tmp/evidence-2967-0/log/LOCK>) = 0 <0.000005>
+2970  02:26:24.525078 write(6</tmp/evidence-2967-0/log/00000000000000000001.seg>, "SGLG\4\0@\0\3225\332\306?_h\344\230\276\340\273\332g\30H\1\0\0\0\0\0\0\0\1\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0J@\314\265", 64) = 64 <0.000009>
+2970  02:26:24.525100 fdatasync(6</tmp/evidence-2967-0/log/00000000000000000001.seg>) = 0 <0.000188>
+2970  02:26:24.525305 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "STORAGE ", 8) = 8 <0.000012>
+2970  02:26:24.525329 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "Roll.SyncData", 13) = 13 <0.000015>
+2970  02:26:24.525357 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, " path=", 6) = 6 <0.000015>
+2970  02:26:24.525384 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "/tmp/evidence-2967-0/log/00000000000000000001.seg", 49) = 49 <0.000006>
+2970  02:26:24.525401 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, " result=", 8) = 8 <0.000005>
+2970  02:26:24.525417 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "Ok", 2) = 2 <0.000005>
+2970  02:26:24.525433 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "(", 1) = 1 <0.000005>
+2970  02:26:24.525448 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "()", 2) = 2 <0.000005>
+2970  02:26:24.525464 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, ")", 1) = 1 <0.000005>
+2970  02:26:24.525479 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "\n", 1) = 1 <0.000005>
+2970  02:26:24.525496 openat(AT_FDCWD</home/runner/work/segment-log/segment-log>, "/tmp/evidence-2967-0/log", O_RDONLY|O_CLOEXEC) = 3</tmp/evidence-2967-0/log> <0.000006>
+2970  02:26:24.525514 fsync(3</tmp/evidence-2967-0/log>) = 0 <0.000054>
+2970  02:26:24.525581 close(3</tmp/evidence-2967-0/log>) = 0 <0.000015>
+2970  02:26:24.525620 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "STORAGE ", 8) = 8 <0.000020>
+2970  02:26:24.525677 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "Roll.SyncDir", 12) = 12 <0.000023>
+2970  02:26:24.525751 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, " path=", 6) = 6 <0.000016>
+2970  02:26:24.525804 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "/tmp/evidence-2967-0/log", 24) = 24 <0.000021>
+2970  02:26:24.525869 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, " result=", 8) = 8 <0.000021>
+2970  02:26:24.525933 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "Ok", 2) = 2 <0.000021>
+2970  02:26:24.525992 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "(", 1) = 1 <0.000020>
+2970  02:26:24.526056 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "()", 2) = 2 <0.000021>
+2970  02:26:24.526117 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, ")", 1) = 1 <0.000036>
+2970  02:26:24.526193 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "\n", 1) = 1 <0.000021>
+2970  02:26:24.526302 write(5</tmp/evidence-2967-0/log/00000000000000000000.seg>, "H\v\0\0\354\5&\352\5\0\0\0\1\0\0\0\0\0\0\0\1\0\0\0\0\0\0\0\1\0\0\0+a\260\245#\227S5\0\0\0\1\0\20\0\0\0 \0\0\0\0\0\0\0\0\0\0\0 \0\0\0\0\0\200\0\0\0\0\0\0\0\0\0\0\f\0\20\0\0\0\0B\0\0\0\0\0\0\0\0\1\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0"..., 2896) = 2896 <0.000024>
+2970  02:26:24.526403 write(5</tmp/evidence-2967-0/log/00000000000000000000.seg>, "\30\20\0\0\26\217\3276\6\0\0\0\1\0\0\0\0\0\0\0\1\0\0\0\0\0\0\0\1\0\0\0+a\260\245#\227S5@\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0"..., 4128) = 4128 <0.000028>
+2970  02:26:24.526469 fdatasync(5</tmp/evidence-2967-0/log/00000000000000000000.seg>) = 0 <0.000211>
+2970  02:26:24.526718 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "STORAGE ", 8) = 8 <0.000024>
+2970  02:26:24.526759 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "Roll.SyncData", 13) = 13 <0.000018>
+2970  02:26:24.526792 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, " path=", 6) = 6 <0.000015>
+2970  02:26:24.526826 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "/tmp/evidence-2967-0/log/00000000000000000000.seg", 49) = 49 <0.000013>
+2970  02:26:24.526866 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, " result=", 8) = 8 <0.000019>
+2970  02:26:24.526901 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "Ok", 2) = 2 <0.000012>
+2970  02:26:24.526924 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "(", 1) = 1 <0.000018>
+2970  02:26:24.526963 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "()", 2) = 2 <0.000013>
+2970  02:26:24.526993 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, ")", 1) = 1 <0.000020>
+2970  02:26:24.527027 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "\n", 1) = 1 <0.000014>
+2970  02:26:24.527101 write(5</tmp/evidence-2967-0/log/00000000000000000000.seg>, "D\0\0\0\372SIo\2\0\0\0\1\0\0\0\0\0\0\0\1\0\0\0\0\0\0\0\1\0\0\0\220\4\0\0\0\0\0\0\10\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0@\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0", 76) = 76 <0.000035>
+2970  02:26:24.527207 write(5</tmp/evidence-2967-0/log/00000000000000000000.seg>, " \0\0\0\361\204\267j\4\0\0\0\1\0\0\0\0\0\0\0\1\0\0\0\0\0\0\0\0\0\0\0\0 \0\0\0\0\0\0", 40) = 40 <0.000023>
+2970  02:26:24.527257 fdatasync(5</tmp/evidence-2967-0/log/00000000000000000000.seg>) = 0 <0.000213>
+2970  02:26:24.527483 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "STORAGE ", 8) = 8 <0.000019>
+2970  02:26:24.527541 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "Roll.SyncData", 13) = 13 <0.000023>
+2970  02:26:24.527611 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, " path=", 6) = 6 <0.000022>
+2970  02:26:24.527676 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "/tmp/evidence-2967-0/log/00000000000000000000.seg", 49) = 49 <0.000020>
+2970  02:26:24.527729 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, " result=", 8) = 8 <0.000013>
+2970  02:26:24.527780 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "Ok", 2) = 2 <0.000021>
+2970  02:26:24.527851 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "(", 1) = 1 <0.000021>
+2970  02:26:24.527912 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "()", 2) = 2 <0.000020>
+2970  02:26:24.527973 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, ")", 1) = 1 <0.000020>
+2970  02:26:24.528032 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "\n", 1) = 1 <0.000022>
+2970  02:26:24.528197 write(6</tmp/evidence-2967-0/log/00000000000000000001.seg>, "H\1\0\0\34\3049\305\1\0\0\0\1\0\0\0\0\0\0\0\1\0\0\0\0\0\0\0\1\0\0\0\220\366\305]\242\1\0\0\10\0\20\0\0\1\0\0\1\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\1\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\1\0\0\0\0\0\0\0ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ"..., 336) = 336 <0.000025>
+2970  02:26:24.528259 fdatasync(6</tmp/evidence-2967-0/log/00000000000000000001.seg>) = 0 <0.000145>
+2970  02:26:24.528439 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "STORAGE ", 8) = 8 <0.000024>
+2970  02:26:24.528495 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "Group.SyncData", 14) = 14 <0.000023>
+2970  02:26:24.528565 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, " path=", 6) = 6 <0.000022>
+2970  02:26:24.528627 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "/tmp/evidence-2967-0/log/00000000000000000001.seg", 49) = 49 <0.000021>
+2970  02:26:24.528689 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, " result=", 8) = 8 <0.000021>
+2970  02:26:24.528751 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "Ok", 2) = 2 <0.000021>
+2970  02:26:24.528812 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "(", 1) = 1 <0.000021>
+2970  02:26:24.528872 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "()", 2) = 2 <0.000021>
+2970  02:26:24.528935 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, ")", 1) = 1 <0.000020>
+2970  02:26:24.528994 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "\n", 1) = 1 <0.000021>
+2968  02:26:24.529097 openat(AT_FDCWD</home/runner/work/segment-log/segment-log>, "/tmp/evidence-2967-0/log", O_RDONLY|O_NONBLOCK|O_CLOEXEC|O_DIRECTORY) = 3</tmp/evidence-2967-0/log> <0.000006>
+2968  02:26:24.529156 close(3</tmp/evidence-2967-0/log>) = 0 <0.000003>
+2968  02:26:24.529172 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "PHASE commit-1\n", 15) = 15 <0.000005>
+2970  02:26:24.530294 write(6</tmp/evidence-2967-0/log/00000000000000000001.seg>, "H\1\0\0\366\27$\334\1\0\0\0\1\0\0\0\0\0\0\0\2\0\0\0\0\0\0\0\1\0\0\0\222\366\305]\242\1\0\0\10\0\20\0\0\1\0\0\2\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\2\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\2\0\0\0\0\0\0\0ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ"..., 336) = 336 <0.000020>
+2970  02:26:24.530328 fdatasync(6</tmp/evidence-2967-0/log/00000000000000000001.seg>) = 0 <0.000111>
+2970  02:26:24.530451 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "STORAGE ", 8) = 8 <0.000017>
+2970  02:26:24.530479 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "Group.SyncData", 14) = 14 <0.000005>
+2970  02:26:24.530495 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, " path=", 6) = 6 <0.000005>
+2970  02:26:24.530512 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "/tmp/evidence-2967-0/log/00000000000000000001.seg", 49) = 49 <0.000015>
+2970  02:26:24.530539 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, " result=", 8) = 8 <0.000005>
+2970  02:26:24.530555 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "Ok", 2) = 2 <0.000005>
+2970  02:26:24.530570 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "(", 1) = 1 <0.000005>
+2970  02:26:24.530586 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "()", 2) = 2 <0.000005>
+2970  02:26:24.530606 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, ")", 1) = 1 <0.000006>
+2970  02:26:24.530633 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "\n", 1) = 1 <0.000005>
+2968  02:26:24.530662 openat(AT_FDCWD</home/runner/work/segment-log/segment-log>, "/tmp/evidence-2967-0/log", O_RDONLY|O_NONBLOCK|O_CLOEXEC|O_DIRECTORY) = 3</tmp/evidence-2967-0/log> <0.000005>
+2968  02:26:24.530702 close(3</tmp/evidence-2967-0/log>) = 0 <0.000003>
+2968  02:26:24.530715 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "PHASE done\n", 11) = 11 <0.000004>
+2970  02:26:24.530752 write(6</tmp/evidence-2967-0/log/00000000000000000001.seg>, "\30\0\0\0\277\264>\350\7\0\0\0\1\0\0\0\0\0\0\0\3\0\0\0\0\0\0\0\0\0\0\0", 32) = 32 <0.000006>
+2970  02:26:24.530769 fdatasync(6</tmp/evidence-2967-0/log/00000000000000000001.seg>) = 0 <0.000073>
+2970  02:26:24.530854 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "STORAGE ", 8) = 8 <0.000017>
+2970  02:26:24.530883 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "Close.SyncData", 14) = 14 <0.000014>
+2970  02:26:24.530910 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, " path=", 6) = 6 <0.000018>
+2970  02:26:24.530939 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "/tmp/evidence-2967-0/log/00000000000000000001.seg", 49) = 49 <0.000014>
+2970  02:26:24.530966 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, " result=", 8) = 8 <0.000005>
+2970  02:26:24.530981 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "Ok", 2) = 2 <0.000004>
+2970  02:26:24.530998 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "(", 1) = 1 <0.000005>
+2970  02:26:24.531014 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "()", 2) = 2 <0.000004>
+2970  02:26:24.531029 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, ")", 1) = 1 <0.000005>
+2970  02:26:24.531044 write(2</home/runner/work/_temp/m3-evidence/roll-phases.log>, "\n", 1) = 1 <0.000005>
+2970  02:26:24.531176 +++ exited with 0 +++
+2968  02:26:24.531195 close(4</tmp/evidence-2967-0/log/LOCK>) = 0 <0.000004>
+2968  02:26:24.531211 close(5</tmp/evidence-2967-0/log/00000000000000000000.seg>) = 0 <0.000004>
+2968  02:26:24.531224 close(6</tmp/evidence-2967-0/log/00000000000000000001.seg>) = 0 <0.000004>
+2968  02:26:24.531247 openat(AT_FDCWD</home/runner/work/segment-log/segment-log>, "/tmp/evidence-2967-0", O_RDONLY|O_NOFOLLOW|O_CLOEXEC|O_DIRECTORY) = 3</tmp/evidence-2967-0> <0.000004>
+2968  02:26:24.531291 openat(3</tmp/evidence-2967-0>, "log", O_RDONLY|O_NOFOLLOW|O_CLOEXEC|O_DIRECTORY) = 4</tmp/evidence-2967-0/log> <0.000003>
+2968  02:26:24.531510 close(4</tmp/evidence-2967-0/log>) = 0 <0.000004>
+2968  02:26:24.531553 close(3</tmp/evidence-2967-0>) = 0 <0.000003>
+2969  02:26:24.531681 +++ exited with 0 +++
+2968  02:26:24.531776 +++ exited with 0 +++
+2967  02:26:24.531785 write(1</home/runner/work/_temp/m3-evidence/roll-phases.log>, "test acceptance::evidence::real_storage_roll_phases ... ", 56) = 56 <0.000005>
+2967  02:26:24.531816 write(1</home/runner/work/_temp/m3-evidence/roll-phases.log>, "ok", 2) = 2 <0.000004>
+2967  02:26:24.531831 write(1</home/runner/work/_temp/m3-evidence/roll-phases.log>, "\n", 1) = 1 <0.000003>
+2967  02:26:24.531849 write(1</home/runner/work/_temp/m3-evidence/roll-phases.log>, "\n", 1) = 1 <0.000004>
+2967  02:26:24.531863 write(1</home/runner/work/_temp/m3-evidence/roll-phases.log>, "test result: ", 13) = 13 <0.000003>
+2967  02:26:24.531876 write(1</home/runner/work/_temp/m3-evidence/roll-phases.log>, "ok", 2) = 2 <0.000003>
+2967  02:26:24.531889 write(1</home/runner/work/_temp/m3-evidence/roll-phases.log>, ". 1 passed; 0 failed; 0 ignored; 0 measured; 342 filtered out", 61) = 61 <0.000003>
+2967  02:26:24.531905 write(1</home/runner/work/_temp/m3-evidence/roll-phases.log>, "; finished in 0.02s", 19) = 19 <0.000003>
+2967  02:26:24.531917 write(1</home/runner/work/_temp/m3-evidence/roll-phases.log>, "\n\n", 2) = 2 <0.000003>
+2967  02:26:24.532053 +++ exited with 0 +++
