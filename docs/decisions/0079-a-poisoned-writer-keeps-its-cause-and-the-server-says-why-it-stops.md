@@ -98,7 +98,7 @@ pub enum PoisonCause {
 
 1. `Io` is a failed storage call. `code` is the OS error code, if the error has one. A lookup read that ends early is `Io` with `UnexpectedEof`, in line with [ADR 0076](0076-a-read-that-returns-short-inside-a-file-fails-open-and-repair.md). A sealer thread that does not start is `Io` with purpose `Roll`.
 2. `Corrupt` is damage that a key lookup found: a bad CRC, a malformed frame or key index page, or a record that is not the one the key names. `position` is the start of that frame or page.
-3. `Panicked` is a panic in the writer or the sealer.
+3. `Panicked` is a panic in the writer, the sealer or a step of a `SteppedLog`.
 4. The cause is the first failure that the writer sees, and it never changes. The sealer reports its failure only at a group boundary ([ADR 0067](0067-the-sealer-writes-and-flushes-the-closing-run.md)), so when the sealer and a group fail at almost the same time, the cause can be either.
 5. The log stores the cause before any caller gets `Poisoned` or `Indeterminate` for it. A panic is the exception: a caller can get `Indeterminate` a moment before the cause is there.
 6. The cause lives in the handle. It is not written to storage, and a new open starts with `None`. `LogReader` has no writer and no accessor.
@@ -150,7 +150,7 @@ The implementation pull requests add these:
 - `POISON-CAUSE`, in the core: a failed group write, group flush, roll, sealer, seal and lookup read, damage found by a lookup, and a writer panic each give the expected cause. The cause is `None` before the failure and after a reopen, and a later failure does not replace it.
 - The Go tests of the poison, seal and signal exits also check the `stopping:` line.
 
-No test makes a real device fail, so the OS code is checked only for the file size limit that the Go poison test sets.
+No test makes a real device fail. `POISON-CAUSE` checks the OS code with a storage that returns one, and the Go poison test with a real write past the file size limit.
 
 ## Revisit if
 

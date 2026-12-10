@@ -75,6 +75,11 @@ impl SteppedLog {
         self.admission.append(submit)
     }
 
+    /// Why the writer is poisoned, or `None` while it is not.
+    pub fn poison_cause(&self) -> Option<PoisonCause> {
+        self.admission.poisoned.get().copied()
+    }
+
     pub fn watermark(&self) -> LogOffset {
         self.view.watermark()
     }

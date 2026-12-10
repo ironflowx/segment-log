@@ -71,21 +71,7 @@ pub(super) enum Classification {
     DurableRetry(Vec<Position>),
     PendingRetry(Vec<Position>),
     Rejected(CommitError),
-    LookupFailure,
-}
-
-struct LookupFailure;
-
-impl From<io::Error> for LookupFailure {
-    fn from(_: io::Error) -> Self {
-        Self
-    }
-}
-
-impl From<codec::Error> for LookupFailure {
-    fn from(_: codec::Error) -> Self {
-        Self
-    }
+    LookupFailure(PoisonCause),
 }
 
 struct Original {
@@ -229,11 +215,16 @@ impl SealedKeys {
         log_id: &codec::LogId,
         hash: u64,
         incoming: &NewRecord,
-    ) -> Result<Option<Original>, LookupFailure> {
+    ) -> Result<Option<Original>, PoisonCause> {
         let path = segment_path(dir, self.base);
         for page in self.filter.index_pages(hash) {
             let at = self.pages_at + (codec::PAGE_SIZE * page) as u64;
-            let bytes = read_exact(storage, &path, Purpose::KeyIndex, at, codec::PAGE_SIZE)?;
+            let bytes = read_exact(storage, &path, Purpose::KeyIndex, at, codec::PAGE_SIZE)
+                .map_err(PoisonCause::io(Purpose::KeyIndex))?;
+            let damaged = PoisonCause::Corrupt {
+                segment: self.base,
+                position: at,
+            };
             let entries = codec::decode_page(
                 log_id,
                 self.base,
@@ -241,8 +232,13 @@ impl SealedKeys {
                 page,
                 self.filter.count(),
                 self.filter.fence(page),
-            )?;
+            )
+            .map_err(|_| damaged)?;
             for entry in entries.iter().filter(|entry| entry.hash == hash) {
+                // No group frame starts there, so the page is what is damaged.
+                if !(codec::HEADER_LEN as u64..self.filter_at).contains(&entry.position.into()) {
+                    return Err(damaged);
+                }
                 let at = Recorded {
                     base: self.base,
                     next: self.next,
@@ -276,22 +272,32 @@ impl Recorded {
         path: &Path,
         log_id: &codec::LogId,
         incoming: &NewRecord,
-    ) -> Result<Option<Original>, LookupFailure> {
-        let position = u64::from(self.position);
-        if position < codec::HEADER_LEN as u64 {
-            return Err(LookupFailure);
-        }
+    ) -> Result<Option<Original>, PoisonCause> {
         let frame = ReadOnly::new(storage)
-            .frame(path, Purpose::Lookup, position, self.groups_end)?
-            .ok_or(LookupFailure)?;
-        let group = codec::decode(log_id, &frame)?
-            .into_group()
+            .frame(
+                path,
+                Purpose::Lookup,
+                u64::from(self.position),
+                self.groups_end,
+            )
+            .map_err(PoisonCause::io(Purpose::Lookup))?
+            .ok_or(self.damaged())?;
+        let group = codec::decode(log_id, &frame)
+            .ok()
+            .and_then(codec::Frame::into_group)
             .filter(|group| {
                 group.base_offset >= self.base
                     && group.base_offset + group.entries.len() as u64 <= self.next
             })
-            .ok_or(LookupFailure)?;
-        compare(&group, self.record, incoming)
+            .ok_or(self.damaged())?;
+        compare(&group, self.record, incoming, self.damaged())
+    }
+
+    fn damaged(&self) -> PoisonCause {
+        PoisonCause::Corrupt {
+            segment: self.base,
+            position: u64::from(self.position),
+        }
     }
 }
 
@@ -299,8 +305,9 @@ fn compare(
     group: &codec::Group<'_>,
     record: u32,
     incoming: &NewRecord,
-) -> Result<Option<Original>, LookupFailure> {
-    let entry = group.entries.get(record as usize).ok_or(LookupFailure)?;
+    damaged: PoisonCause,
+) -> Result<Option<Original>, PoisonCause> {
+    let entry = group.entries.get(record as usize).ok_or(damaged)?;
     if entry.key != incoming.key.as_deref() {
         return Ok(None);
     }
@@ -454,7 +461,7 @@ impl Keys {
             let original = match self.find(view, record, staged) {
                 Ok(Some(original)) => original,
                 Ok(None) => continue,
-                Err(LookupFailure) => return Classification::LookupFailure,
+                Err(cause) => return Classification::LookupFailure(cause),
             };
             if !original.same {
                 return Classification::Rejected(CommitError::KeyConflict { index });
@@ -483,7 +490,7 @@ impl Keys {
         view: &View,
         incoming: &NewRecord,
         staged: &Staged<'_>,
-    ) -> Result<Option<Original>, LookupFailure> {
+    ) -> Result<Option<Original>, PoisonCause> {
         let Some(key) = &incoming.key else {
             return Ok(None);
         };
@@ -500,10 +507,7 @@ impl Keys {
                     same: entry.stream == incoming.stream && entry.payload == incoming.payload,
                 }));
             }
-            // The exact map names this key's record, so another key there is a damaged file.
-            return active_record(view, position, record, incoming)?
-                .map(Some)
-                .ok_or(LookupFailure);
+            return active_record(view, position, record, incoming).map(Some);
         }
         if let Some(pending) = &self.pending
             && let Some(ActiveKey { position, record }) = pending.keys.get(key)
@@ -519,7 +523,7 @@ impl Keys {
             return at
                 .compare(view.storage.as_ref(), &path, &view.log_id, incoming)?
                 .map(Some)
-                .ok_or(LookupFailure);
+                .ok_or(at.damaged());
         }
         if self.sealed.is_empty() {
             return Ok(None);
@@ -564,29 +568,35 @@ fn active_record(
     position: u32,
     record: u32,
     incoming: &NewRecord,
-) -> Result<Option<Original>, LookupFailure> {
+) -> Result<Original, PoisonCause> {
     let (base, span) = {
         let published = view.published.lock().unwrap();
         let spans = &published.newest.spans;
-        let at = spans
-            .binary_search_by_key(&u64::from(position), |span| span.position)
-            .map_err(|_| LookupFailure)?;
-        (published.newest.base, spans[at])
+        let at = spans.binary_search_by_key(&u64::from(position), |span| span.position);
+        (published.newest.base, at.map(|at| spans[at]))
     };
+    let damaged = PoisonCause::Corrupt {
+        segment: base,
+        position: u64::from(position),
+    };
+    let span = span.map_err(|_| damaged)?;
     let bytes = read_exact(
         view.storage.as_ref(),
         &segment_path(&view.dir, base),
         Purpose::Lookup,
         span.position,
         span.length as usize,
-    )?;
-    let group = codec::decode(&view.log_id, &bytes)?
-        .into_group()
+    )
+    .map_err(PoisonCause::io(Purpose::Lookup))?;
+    let group = codec::decode(&view.log_id, &bytes)
+        .ok()
+        .and_then(codec::Frame::into_group)
         .filter(|group| {
             group.base_offset == span.base && group.entries.len() == span.count as usize
         })
-        .ok_or(LookupFailure)?;
-    compare(&group, record, incoming)
+        .ok_or(damaged)?;
+    // The exact map names this key's record, so another key there is a damaged file.
+    compare(&group, record, incoming, damaged)?.ok_or(damaged)
 }
 
 #[cfg(test)]

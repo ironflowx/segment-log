@@ -249,11 +249,17 @@ fn acknowledged_keys_survive_each_crash_and_reboot() {
 /// Given a durable original whose frame lookup errors, ends early or has bad CRC
 /// When a fully matching retry is classified
 /// Then it is Indeterminate and later work is Poisoned with no new write or flush
-/// Cases: POISON-LOOKUP, ORACLE-7
+/// And the poison cause is the read's error, or damage at the start of the frame
+/// Cases: POISON-LOOKUP, POISON-CAUSE, ORACLE-7
 #[test]
 fn lookup_faults_poison_instead_of_rejecting_or_matching() {
     bounded(|| {
-        for fault in [Fault::NoSpace, Fault::Eof, Fault::Corrupt(8, 1)] {
+        let read = |kind| failed_read(Purpose::Lookup, kind);
+        for (fault, cause) in [
+            (Fault::NoSpace, read(std::io::ErrorKind::StorageFull)),
+            (Fault::Eof, read(std::io::ErrorKind::UnexpectedEof)),
+            (Fault::Corrupt(8, 1), damage_at(0, 64)),
+        ] {
             let sim = Sim::new(405);
             let log = open(&sim);
             send(&log, vec![original()]).wait().unwrap();
@@ -263,6 +269,7 @@ fn lookup_faults_poison_instead_of_rejecting_or_matching() {
                 matches!(answer, Err(CommitError::Indeterminate)),
                 "{answer:?}"
             );
+            assert_eq!(log.poison_cause(), Some(cause));
             assert!(matches!(
                 log.append(Submit {
                     records: vec![record(b"later", None, b"")]

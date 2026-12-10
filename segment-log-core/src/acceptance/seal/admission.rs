@@ -100,6 +100,7 @@ fn a_poisoned_writer_answers_seal_and_appends_with_poisoned() {
 /// Given two acknowledged groups
 /// When the write of the seal's footer, seal frame or locator fails or panics, or its flush does
 /// Then `seal` returns `Poisoned`, a second `seal` does too, and an append gets `Poisoned`
+/// And the failed call's error, or the panic, is the poison cause
 /// And the acknowledged records stay readable, and the writer makes no further storage call that
 /// writes or flushes
 /// When the log reopens, loses power and reopens again
@@ -107,7 +108,7 @@ fn a_poisoned_writer_answers_seal_and_appends_with_poisoned() {
 /// And the log is sealed only if all three closing frames were written, as they were when only the
 /// flush failed, and otherwise it is writable and the next append takes the next offset
 ///
-/// Cases: ADM-PRECEDENCE, ORACLE-7, ORACLE-1, ORACLE-5, RECOVERY-FIXTURES
+/// Cases: ADM-PRECEDENCE, POISON-CAUSE, ORACLE-7, ORACLE-1, ORACLE-5, RECOVERY-FIXTURES
 #[test]
 fn a_failed_or_panicked_seal_poisons_the_writer() {
     bounded(|| {
@@ -146,6 +147,7 @@ fn a_failed_or_panicked_seal_poisons_the_writer() {
                 assert!(matches!(log.seal(), Err(SealError::Poisoned)), "{label}");
                 assert!(matches!(log.seal(), Err(SealError::Poisoned)), "{label}");
                 assert_poisoned(&log);
+                assert_eq!(log.poison_cause(), Some(failed_call(&sim)), "{label}");
                 assert_eq!(log.read(0, 10).unwrap().len(), 2, "{label}");
                 drop(log);
                 let trace = sim.trace().1;
@@ -184,10 +186,11 @@ fn a_failed_or_panicked_seal_poisons_the_writer() {
 
 /// Given a log whose writer thread panicked at a group flush, which an append has observed as
 /// `Poisoned`
+/// Then the panic is the poison cause
 /// When appends keep arriving while `seal` closes admission
 /// Then every append gets `Poisoned`, never `Sealed`, and `seal` returns `Poisoned`
 ///
-/// Cases: ADM-PRECEDENCE
+/// Cases: ADM-PRECEDENCE, POISON-CAUSE
 #[test]
 fn a_panicked_writer_answers_appends_racing_seal_with_poisoned() {
     bounded(|| {
@@ -203,6 +206,7 @@ fn a_panicked_writer_answers_appends_racing_seal_with_poisoned() {
                 }),
                 Err(AppendError::Poisoned)
             ) {}
+            assert_eq!(log.poison_cause(), Some(PoisonCause::Panicked));
             let racer = {
                 let log = log.clone();
                 std::thread::spawn(move || {

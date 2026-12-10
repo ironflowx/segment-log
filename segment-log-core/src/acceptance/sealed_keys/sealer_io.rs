@@ -100,9 +100,10 @@ fn groups_commit_while_the_sealer_flushes_a_closing_run() {
 /// Given a log that rolled, and groups committed while the sealer's flush was held
 /// When that flush fails
 /// Then a later submit gets `Poisoned`, and no flush is retried
+/// And the flush's error is the poison cause
 /// And after a reopen every acknowledged record is there, and the rolled segment is sealed
 ///
-/// Cases: ORACLE-7, ROLL-BOUNDED
+/// Cases: ORACLE-7, ROLL-BOUNDED, POISON-CAUSE
 #[test]
 fn a_failed_closing_run_flush_poisons_the_writer() {
     bounded(|| {
@@ -129,6 +130,7 @@ fn a_failed_closing_run_flush_poisons_the_writer() {
                 "the writer never saw the failure"
             );
         }
+        assert_eq!(log.poison_cause(), Some(failed_call(&sim)));
         let acked = 2 + u64::from(n);
         assert_eq!(
             sim.count(Path::new(&raw::segment(0)), Purpose::Roll, &Op::SyncData),
@@ -141,6 +143,51 @@ fn a_failed_closing_run_flush_poisons_the_writer() {
         let segments = raw::segments(&sim);
         let (groups, run) = raw::split_run(&segments[0].1);
         assert_eq!(run, raw::roll_run(groups, 1));
+    });
+}
+
+/// Given a log that rolled, and a closing run whose flush the storage holds
+/// When a group's flush fails first, and then the closing run's flush does
+/// Then the group's error stays the poison cause
+///
+/// Cases: POISON-CAUSE
+#[test]
+fn the_first_failure_that_the_writer_sees_is_the_cause() {
+    bounded(|| {
+        let sim = Sim::new(382);
+        let log = open_sealing(&sim);
+        let held = roll_with_held_flush(&sim, &log);
+        sim.inject(
+            Call::new(ANY_SEG, Purpose::Group, Op::SyncData),
+            Fault::NoSpace,
+        );
+        let records = vec![unkeyed(9)];
+        let failed = log.append(Submit { records }).unwrap().wait();
+        assert!(matches!(failed, Err(CommitError::Indeterminate)));
+        let cause = failed_call(&sim);
+        assert_eq!(log.poison_cause(), Some(cause));
+        held.release(Some(Fault::error(std::io::ErrorKind::Other).unwrap()));
+        // The writer ends only after its sealer, and `seal` waits for the writer.
+        assert!(matches!(log.seal(), Err(SealError::Poisoned)));
+        assert_ne!(failed_call(&sim), cause);
+        assert_eq!(log.poison_cause(), Some(cause));
+    });
+}
+
+/// Given a log that rolled, and a closing run whose flush the storage holds
+/// When the sealer panics at that flush, and the log is sealed
+/// Then `seal` returns `Poisoned`, and the panic is the poison cause
+///
+/// Cases: POISON-CAUSE
+#[test]
+fn a_sealer_panic_is_the_cause() {
+    bounded(|| {
+        let sim = Sim::new(383);
+        let log = open_sealing(&sim);
+        let held = roll_with_held_flush(&sim, &log);
+        held.release(Some(Fault::Panic));
+        assert!(matches!(log.seal(), Err(SealError::Poisoned)));
+        assert_eq!(log.poison_cause(), Some(PoisonCause::Panicked));
     });
 }
 

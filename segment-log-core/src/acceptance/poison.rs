@@ -8,7 +8,8 @@ use std::path::Path;
 /// When the flush fails
 /// Then the in-flight request is indeterminate, queued and later requests are poisoned
 /// And no record becomes visible and the failed handle receives no further writes or flushes
-/// Cases: ORACLE-7, ORACLE-8
+/// And the log gives the flush's error as its poison cause, and no cause before it or after a reopen
+/// Cases: ORACLE-7, ORACLE-8, POISON-CAUSE
 #[test]
 fn failed_flush_hides_the_group_and_stops_the_writer() {
     bounded(|| {
@@ -19,8 +20,17 @@ fn failed_flush_hides_the_group_and_stops_the_writer() {
         hold.wait();
         let queued = append(&log, b"next");
         assert!(pending.probe().is_none());
+        assert_eq!(log.poison_cause(), None);
         hold.release(Some(storage::sim::Fault::NoSpace));
         assert!(matches!(pending.wait(), Err(CommitError::Indeterminate)));
+        assert_eq!(
+            log.poison_cause(),
+            Some(PoisonCause::Io {
+                purpose: Purpose::Group,
+                kind: std::io::ErrorKind::StorageFull,
+                code: None,
+            })
+        );
         assert!(matches!(queued.wait(), Err(CommitError::Poisoned)));
         assert!(matches!(
             log.append(submit(b"later")),
@@ -41,15 +51,17 @@ fn failed_flush_hides_the_group_and_stops_the_writer() {
         sim.crash(storage::sim::Crash::Kill, 3);
         let reopened = open(&sim);
         assert_record(&reopened);
+        assert_eq!(reopened.poison_cause(), None);
     });
 }
 
 /// Given a group write that fails after zero, some or all frame bytes
 /// When the caller receives its result
 /// Then it is indeterminate with no reader visibility and no attempted flush
+/// And the write's error is the poison cause
 /// When the process is killed and reopened
 /// Then only a complete valid frame survives
-/// Cases: ORACLE-7, ORACLE-8, ORACLE-2
+/// Cases: ORACLE-7, ORACLE-8, ORACLE-2, POISON-CAUSE
 #[test]
 fn failed_writes_never_ack_and_recovery_keeps_only_complete_frames() {
     bounded(|| {
@@ -73,6 +85,7 @@ fn failed_writes_never_ack_and_recovery_keeps_only_complete_frames() {
                 append(&log, b"s").wait(),
                 Err(CommitError::Indeterminate)
             ));
+            assert_eq!(log.poison_cause(), Some(failed_call(&sim)));
             assert!(log.read(0, 100).unwrap().is_empty());
             assert_eq!(log.watermark(), 0);
             assert!(log.stream_head(b"s").is_none());

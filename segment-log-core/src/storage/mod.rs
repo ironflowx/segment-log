@@ -9,18 +9,23 @@ pub(crate) mod sim;
 #[cfg(test)]
 mod tests;
 
-/// Why the log makes a call: a label a simulator can aim a fault at. A minor release may add a
-/// purpose, so treat an unknown one like any other.
+/// Why the log makes a storage call. [`PoisonCause`](crate::PoisonCause) names the one that failed,
+/// and a simulator can aim a fault at one. A minor release may add a purpose, so treat an unknown one
+/// like any other.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 #[non_exhaustive]
 pub enum Purpose {
     Open,
+    /// A group frame's write and flush.
     Group,
     Recovery,
+    /// A read of a group frame, by a caller's read or by the writer for a retried key.
     Lookup,
+    /// A rolled segment's closing run, and the segment after it.
     Roll,
     Summary,
     KeyFilter,
+    /// The writer's read of a key index page, for a retried key.
     KeyIndex,
     Seal,
     /// The log key filter's builder reads key index frames after open (ADR 0051).
