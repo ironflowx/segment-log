@@ -14,10 +14,7 @@ const MODES: [Crash; 3] = [Crash::Kill, Crash::PowerLoss, Crash::PowerLossTorn];
 /// Opens the log as a build that writes `version` and reads 3 up to it.
 fn open_at(sim: &Sim, version: u16, roll_bytes: u64) -> Result<SegmentLog, OpenError> {
     let hooks = Hooks {
-        limits: Limits {
-            format_version: version,
-            ..Limits::default()
-        },
+        limits: Limits::at_version(version),
         ..Hooks::default()
     };
     let options = Options {

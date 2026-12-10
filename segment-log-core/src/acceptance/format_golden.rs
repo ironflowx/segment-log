@@ -23,10 +23,7 @@ fn rolling() -> Options {
 /// A build that writes `version`: version 3 stands in for 0.1, which never writes a close frame.
 fn open_at(sim: &Sim, version: u16) -> SegmentLog {
     let hooks = crate::engine::Hooks {
-        limits: crate::engine::Limits {
-            format_version: version,
-            ..Default::default()
-        },
+        limits: crate::engine::Limits::at_version(version),
         ..Default::default()
     };
     SegmentLog::with_hooks(Path::new("/log"), rolling(), Arc::new(sim.clone()), hooks).unwrap()

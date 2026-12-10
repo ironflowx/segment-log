@@ -121,6 +121,7 @@ flowchart TD
     headers --> older["5. Read the older segments:<br/>locator and footer only"]
     older -->|bad frame or gap| badold(["Corrupt or Gap"])
     older --> scan["6. Scan the newest segment forward"]
+    scan -->|"a closing run that differs from its groups,<br/>or a limit passed"| badscan(["Corrupt"])
     scan --> eof{"Did the scan reach<br/>the end of the file?"}
     eof -->|no| loc{"7. Do the last bytes form a valid locator<br/>that points to a valid footer, and did the scan<br/>stop before that footer's closing run?"}
     loc -->|yes| corrupt(["Corrupt"])

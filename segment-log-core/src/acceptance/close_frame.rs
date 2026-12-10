@@ -369,13 +369,7 @@ fn apply(sim: &Sim, at: (u64, u64), backup: &str) -> repair::Outcome {
         drop_acknowledged: true,
         backup,
     };
-    repair::apply_with(
-        sim,
-        Path::new("/log"),
-        Limits::at_version(raw::VERSION),
-        apply,
-    )
-    .unwrap()
+    repair::apply_with(sim, Path::new("/log"), Limits::default(), apply).unwrap()
 }
 
 /// An unsealed segment of two groups and the close frame of a clean drop, whose second group,
@@ -425,8 +419,7 @@ fn assert_sealed_with_one_record(sim: &Sim, label: &str) {
 fn a_class_f_repair_with_a_close_frame_proof_that_has_room_seals_the_log() {
     bounded(|| {
         let (sim, bad, bytes) = damage_before_a_close_frame(300);
-        let report =
-            repair::verify_with(&sim, Path::new("/log"), Limits::at_version(raw::VERSION)).unwrap();
+        let report = repair::verify_with(&sim, Path::new("/log"), Limits::default()).unwrap();
         let found: Vec<_> = report
             .findings
             .iter()
@@ -457,8 +450,7 @@ fn a_class_f_repair_moves_a_close_frame_proof_past_its_seal_run() {
     bounded(|| {
         let (sim, bad, bytes) = damage_before_a_close_frame(1);
         let close_at = (bytes.len() - 32) as u64;
-        let plan =
-            repair::plan_with(&sim, Path::new("/log"), Limits::at_version(raw::VERSION)).unwrap();
+        let plan = repair::plan_with(&sim, Path::new("/log"), Limits::default()).unwrap();
         assert_eq!(plan.refusal, None);
         let kept = bytes[..bad as usize].to_vec();
         let run = raw::seal_run(&kept, 2);

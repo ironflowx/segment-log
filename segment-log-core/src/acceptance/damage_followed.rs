@@ -10,13 +10,7 @@ fn apply(sim: &Sim, at: (u64, u64), drop_acknowledged: bool, backup: &str) -> Ou
         drop_acknowledged,
         backup,
     };
-    apply_with(
-        sim,
-        Path::new("/log"),
-        Limits::at_version(raw::VERSION),
-        apply,
-    )
-    .unwrap()
+    apply_with(sim, Path::new("/log"), Limits::default(), apply).unwrap()
 }
 
 /// An unsealed newest segment of three groups of one record each, the second with a flipped byte.
@@ -169,8 +163,7 @@ fn verify_reports_class_f_for_damage_with_a_group_after_it() {
     bounded(|| {
         let (sim, bad, _, _) = damage_before_a_group();
         let before = sim.image();
-        let report =
-            verify_with(&sim, Path::new("/log"), Limits::at_version(raw::VERSION)).unwrap();
+        let report = verify_with(&sim, Path::new("/log"), Limits::default()).unwrap();
         let found: Vec<_> = report
             .findings
             .iter()
@@ -194,7 +187,7 @@ fn a_class_f_plan_is_lossy_and_needs_drop_acknowledged() {
     bounded(|| {
         let (sim, bad, _, _) = damage_before_a_group();
         let before = sim.image();
-        let outcome = plan_with(&sim, Path::new("/log"), Limits::at_version(raw::VERSION)).unwrap();
+        let outcome = plan_with(&sim, Path::new("/log"), Limits::default()).unwrap();
         assert_eq!(outcome.refusal, None);
         let plan = outcome.plan.expect("a class F plan");
         assert_eq!(
@@ -263,7 +256,7 @@ fn a_class_f_seal_run_that_would_reach_the_last_proof_is_refused() {
         let sim = Sim::new(1784);
         raw::install_segments(&sim, &[(0, bytes)]);
         let before = sim.image();
-        let outcome = plan_with(&sim, Path::new("/log"), Limits::at_version(raw::VERSION)).unwrap();
+        let outcome = plan_with(&sim, Path::new("/log"), Limits::default()).unwrap();
         assert_eq!(outcome.plan.unwrap().kind, PlanKind::Lossy);
         assert!(
             outcome
@@ -297,15 +290,14 @@ fn class_f_in_the_second_newest_segment_is_diagnosed_only() {
         let sim = Sim::new(1785);
         raw::install_segments(&sim, &[(0, older), (3, raw::header(raw::VERSION, 3, 2))]);
         let before = sim.image();
-        let report =
-            verify_with(&sim, Path::new("/log"), Limits::at_version(raw::VERSION)).unwrap();
+        let report = verify_with(&sim, Path::new("/log"), Limits::default()).unwrap();
         let found: Vec<_> = report
             .findings
             .iter()
             .map(|f| (f.class, f.segment, f.position))
             .collect();
         assert_eq!(found, [(Class::F, 0, cut)]);
-        let outcome = plan_with(&sim, Path::new("/log"), Limits::at_version(raw::VERSION)).unwrap();
+        let outcome = plan_with(&sim, Path::new("/log"), Limits::default()).unwrap();
         assert!(outcome.refusal.unwrap().contains("class F"));
         let outcome = apply(&sim, (0, cut), true, "repair-1");
         assert!(outcome.refusal.is_some());
@@ -487,8 +479,7 @@ fn class_f_with_a_pending_closing_run_is_refused() {
         let sim = Sim::new(1786);
         raw::install_segments(&sim, &[(0, older.clone()), (1, newest)]);
         let before = sim.image();
-        let report =
-            verify_with(&sim, Path::new("/log"), Limits::at_version(raw::VERSION)).unwrap();
+        let report = verify_with(&sim, Path::new("/log"), Limits::default()).unwrap();
         let found: Vec<_> = report
             .findings
             .iter()
@@ -498,7 +489,7 @@ fn class_f_with_a_pending_closing_run_is_refused() {
             found,
             [(Class::TornTail, 0, older.len() as u64), (Class::F, 1, cut)]
         );
-        let outcome = plan_with(&sim, Path::new("/log"), Limits::at_version(raw::VERSION)).unwrap();
+        let outcome = plan_with(&sim, Path::new("/log"), Limits::default()).unwrap();
         assert!(
             outcome
                 .refusal
@@ -550,8 +541,7 @@ fn class_f_is_not_reported_for_an_older_sealed_segment() {
                 (4, raw::header(raw::VERSION, 4, 1)),
             ],
         );
-        let report =
-            verify_with(&sim, Path::new("/log"), Limits::at_version(raw::VERSION)).unwrap();
+        let report = verify_with(&sim, Path::new("/log"), Limits::default()).unwrap();
         let found: Vec<_> = report
             .findings
             .iter()
