@@ -38,28 +38,6 @@ mod read_only {
             }
         }
 
-        pub(in crate::engine) fn frame(
-            &self,
-            path: &Path,
-            purpose: Purpose,
-            position: u64,
-            limit: u64,
-        ) -> io::Result<Option<Vec<u8>>> {
-            let envelope = self.read(path, purpose, position, 8)?;
-            let Ok(envelope) = <[u8; 8]>::try_from(envelope) else {
-                return Ok(None);
-            };
-            let body = u32::from_le_bytes(envelope[..4].try_into().unwrap()) as usize;
-            let length = (body + 8) as u64;
-            if !(codec::BODY_HEADER_LEN..=codec::FRAME_BODY_LIMIT).contains(&body)
-                || position.checked_add(length).is_none_or(|end| end > limit)
-            {
-                return Ok(None);
-            }
-            let frame = self.read(path, purpose, position, body + 8)?;
-            Ok((frame.len() == body + 8).then_some(frame))
-        }
-
         /// As `read`, for bytes that the file holds. A `Read` returns short only at the end of
         /// the file (api.md), so a short result here is an error.
         pub(in crate::engine) fn read_exact(
@@ -72,11 +50,10 @@ mod read_only {
             read_exact(self.0, path, purpose, position, length)
         }
 
-        /// As `frame`, for a read that decides where open or repair may truncate. `limit` is
-        /// within the file, so a read that returns short is an error, never a frame that is not
-        /// valid: open would cut an acknowledged group there. It makes the same storage calls as
-        /// `frame`, which stays as it is for the writer's key lookups.
-        pub(in crate::engine) fn scanned_frame(
+        /// The frame at `position` that ends at or before `limit`, or `None` if its length does
+        /// not fit. `limit` is within the file, so a read that returns short is an error, never a
+        /// frame that is not valid: open truncates at a frame that is not valid.
+        pub(in crate::engine) fn frame(
             &self,
             path: &Path,
             purpose: Purpose,
@@ -178,7 +155,9 @@ pub(super) fn segment_bases(storage: &ReadOnly<'_>, dir: &Path) -> io::Result<Ve
 pub(super) fn is_torn_header(storage: &ReadOnly<'_>, dir: &Path, base: u64) -> io::Result<bool> {
     let path = segment_path(dir, base);
     let length = storage.length(&path, Purpose::Open)?;
-    let header = storage.read(&path, Purpose::Open, 0, codec::HEADER_LEN)?;
+    // A file of a whole header that reads short would look torn, and open would remove it.
+    let whole = codec::HEADER_LEN.min(usize::try_from(length).unwrap_or(usize::MAX));
+    let header = storage.read_exact(&path, Purpose::Open, 0, whole)?;
     let crc_valid = header.len() == codec::HEADER_LEN
         && codec::crc32c(&header[..60]) == u32::from_le_bytes(header[60..].try_into().unwrap());
     Ok(length <= codec::HEADER_LEN as u64 && !crc_valid)
@@ -353,10 +332,7 @@ pub(in crate::engine) fn proofs(
         if position + MAX_FRAME as u64 > window_end && window_end < length {
             base = position;
             let len = WINDOW.min(length - base) as usize;
-            window = storage.read(path, Purpose::Recovery, base, len)?;
-            if window.len() != len {
-                return Err(io::ErrorKind::UnexpectedEof.into());
-            }
+            window = storage.read_exact(path, Purpose::Recovery, base, len)?;
         }
         let i = (position - base) as usize;
         let body = u32::from_le_bytes(window[i..i + 4].try_into().unwrap()) as usize;
@@ -498,7 +474,7 @@ fn summarize(
     if locator_at + codec::LOCATOR_LEN as u64 != length {
         return Err(corrupt(locator_at));
     }
-    let bytes = storage.read(&path, Purpose::Summary, locator_at, codec::LOCATOR_LEN)?;
+    let bytes = storage.read_exact(&path, Purpose::Summary, locator_at, codec::LOCATOR_LEN)?;
     let Ok(codec::Frame {
         epoch,
         base_offset: next,
@@ -517,7 +493,7 @@ fn summarize(
                     .contains(len)
         })
         .ok_or(corrupt(locator_at))?;
-    let bytes = storage.read(&path, Purpose::Summary, footer_at, footer_len as usize)?;
+    let bytes = storage.read_exact(&path, Purpose::Summary, footer_at, footer_len as usize)?;
     let Ok(codec::Frame {
         epoch: footer_epoch,
         base_offset: footer_next,
@@ -622,8 +598,7 @@ pub(super) fn scan(
         if position == length && state == RunState::Groups {
             return Ok(end(position, Ending::Groups, last, close, tails, keys));
         }
-        let scanned = storage.scanned_frame(path, Purpose::Recovery, position, length)?;
-        let Some(bytes) = scanned else {
+        let Some(bytes) = storage.frame(path, Purpose::Recovery, position, length)? else {
             return Ok(end(
                 state.stop(position),
                 Ending::Stopped,

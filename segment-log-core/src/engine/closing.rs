@@ -152,8 +152,7 @@ pub(super) fn sealed_behind(
     else {
         return Ok(false);
     };
-    let footer = storage.scanned_frame(path, Purpose::Summary, footer_position, locator_at)?;
-    let Some(footer) = footer else {
+    let Some(footer) = storage.frame(path, Purpose::Summary, footer_position, locator_at)? else {
         return Ok(false);
     };
     let Ok(codec::Body::Footer(footer)) = codec::decode(log_id, &footer).map(|f| f.body) else {

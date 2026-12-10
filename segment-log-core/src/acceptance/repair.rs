@@ -3,7 +3,7 @@
 use super::closing_runs::closing_run_at;
 use super::support::{bounded, fixtures::*, raw};
 use crate::repair::{Apply, Class, Error, Report, apply_with, plan_with, verify_with};
-use crate::storage::{Call, Op, Purpose, Storage, sim::Event, sim::Fault, sim::Outcome};
+use crate::storage::{Call, Op, Purpose, Storage, sim::Event, sim::Outcome};
 use crate::{codec, *};
 use std::path::Path;
 
@@ -249,7 +249,8 @@ fn verify_names_each_class_of_damage() {
 
 /// Given a log whose last acknowledged group is whole on storage, with no close frame after it
 /// When a read of `verify`'s scan returns no bytes, although the file holds the bytes it asked for
-/// Then `verify` fails with an I/O error, and reports no torn tail where open would truncate
+/// Then `verify` fails with that read's I/O error, and reports no torn tail where open would
+/// truncate
 ///
 /// Cases: REPAIR-VERIFY-CLEAN
 #[test]
@@ -260,16 +261,61 @@ fn verify_fails_on_a_short_read_inside_the_newest_segment() {
         let (seed, before) = sim.trace();
         assert!(!verify(&sim).damaged());
         let after = sim.trace().1;
-        for target in frame_reads(&after[before.len()..], Purpose::Recovery) {
-            let replay = Sim::replay(seed, &before);
-            replay.inject(target.clone(), Fault::Eof);
-            let report = verify_with(&replay, Path::new("/log"), VERSION).map(|r| classes(&r));
-            assert!(
-                matches!(report, Err(Error::Io(_))),
-                "{target:?} gave {report:?}"
-            );
-        }
+        let targets = whole_reads(&after[before.len()..], Purpose::Recovery);
+        assert_each_short_read_fails(seed, &before, &targets, |replay| {
+            verify_with(replay, Path::new("/log"), VERSION).map(|r| classes(&r))
+        });
     });
+}
+
+/// Given a newest segment that open refuses, with a valid locator and footer after a torn group
+/// When a read of `verify`, or of the plan that `truncate` makes, returns no bytes although the
+/// file holds the bytes it asked for: of the scan, the locator and footer that decide class A, or
+/// the frames around the finding
+/// Then the tool fails with that read's I/O error, instead of a report with frames missing or a
+/// plan that says the segment changed under the lock
+///
+/// Cases: REPAIR-VERIFY-CLASSES
+#[test]
+fn a_short_read_of_a_class_a_segment_fails_verify_and_plan() {
+    bounded(|| {
+        let (sim, _) = lookalike();
+        let (seed, before) = sim.trace();
+        verify_unchanged(&sim);
+        let after = sim.trace().1;
+        let targets: Vec<_> = [Purpose::Recovery, Purpose::Summary]
+            .into_iter()
+            .flat_map(|purpose| whole_reads(&after[before.len()..], purpose))
+            .collect();
+        assert_each_short_read_fails(seed, &before, &targets, |replay| {
+            verify_with(replay, Path::new("/log"), VERSION).map(|r| classes(&r))
+        });
+
+        let (seed, before) = sim.trace();
+        assert!(plan_with(&sim, Path::new("/log"), VERSION).is_ok());
+        let after = sim.trace().1;
+        let targets = whole_reads(&after[before.len()..], Purpose::Repair);
+        assert_each_short_read_fails(seed, &before, &targets, |replay| {
+            plan_with(replay, Path::new("/log"), VERSION).map(|outcome| outcome.plan.is_some())
+        });
+    });
+}
+
+/// For each read in `targets`, runs `tool` on a replay of `before` in which that read returns
+/// short, and checks that it fails with that read's I/O error.
+fn assert_each_short_read_fails<T: std::fmt::Debug>(
+    seed: u64,
+    before: &[Event],
+    targets: &[Call],
+    tool: impl Fn(&Sim) -> Result<T, Error>,
+) {
+    for target in targets {
+        let result = tool(&short_read(seed, before, target));
+        assert!(
+            matches!(&result, Err(Error::Io(e)) if is_short_read(e)),
+            "{target:?} gave {result:?}"
+        );
+    }
 }
 
 /// The trigger of issue #1: a torn group whose payload ends in a closing run under the log's own

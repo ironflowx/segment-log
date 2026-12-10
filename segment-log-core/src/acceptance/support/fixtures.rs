@@ -1,7 +1,10 @@
 pub(crate) use crate::storage::sim::Sim;
-use crate::storage::{Call, Op, Purpose, sim::Event};
+use crate::storage::{
+    Call, Op, Purpose, Value,
+    sim::{Event, Fault, Outcome},
+};
 use crate::*;
-use std::{path::Path, sync::Arc, time::Duration};
+use std::{io, path::Path, sync::Arc, time::Duration};
 pub(crate) const SEG: &str = "/log/00000000000000000000.seg";
 /// Any segment file of the log, for a held, injected or counted call of a group.
 pub(crate) const ANY_SEG: &str = "/log/*.seg";
@@ -154,20 +157,58 @@ pub(crate) fn install_unclosed_group(sim: &Sim) {
     raw::install(sim, [raw::header(raw::VERSION, 0, 1), group].concat());
 }
 
-/// Each read past a segment's header that `trace` holds for `purpose`. A frame takes two: its
-/// envelope, then the frame.
-pub(crate) fn frame_reads(trace: &[Event], purpose: Purpose) -> Vec<Call> {
-    let header_end = crate::codec::HEADER_LEN as u64;
+/// Each read for `purpose` in `trace` that returned every byte it asked for, so that a read that
+/// returns short there breaks the storage trait's rule (api.md).
+pub(crate) fn whole_reads(trace: &[Event], purpose: Purpose) -> Vec<Call> {
     let reads: Vec<_> = trace
         .iter()
         .filter_map(|event| match event {
-            Event::Call(call, _, _) if call.purpose == purpose => {
-                matches!(call.op, Op::Read(position, _) if position >= header_end)
+            Event::Call(call, None, Outcome::Ok(Value::Bytes(bytes)))
+                if call.purpose == purpose =>
+            {
+                matches!(call.op, Op::Read(_, length) if length == bytes.len())
                     .then_some(call.clone())
             }
             _ => None,
         })
         .collect();
-    assert!(reads.len() >= 2, "{reads:?}");
+    assert!(!reads.is_empty(), "no whole read for {purpose:?}");
     reads
+}
+
+/// A replay of `before` in which the read `target` returns no bytes, although the file holds them.
+pub(crate) fn short_read(seed: u64, before: &[Event], target: &Call) -> Sim {
+    let replay = Sim::replay(seed, before);
+    replay.inject(target.clone(), Fault::Eof);
+    replay
+}
+
+/// Whether `error` is the one that a read that returned short gives.
+pub(crate) fn is_short_read(error: &io::Error) -> bool {
+    error.kind() == io::ErrorKind::UnexpectedEof
+}
+
+/// For each read in `targets`, runs `open` on a replay of `before` in which that read returns
+/// short, and checks that open fails with that read's `Io` and changes no file. Returns the
+/// replays, for the checks that follow the fault.
+pub(crate) fn short_reads_fail_open(
+    seed: u64,
+    before: &[Event],
+    targets: &[Call],
+    open: impl Fn(&Sim) -> Result<SegmentLog, OpenError>,
+) -> Vec<Sim> {
+    targets
+        .iter()
+        .map(|target| {
+            let replay = short_read(seed, before, target);
+            let image = replay.image();
+            let opened = open(&replay).map(|log| log.watermark());
+            assert!(
+                matches!(&opened, Err(OpenError::Io(e)) if is_short_read(e)),
+                "{target:?} gave {opened:?}"
+            );
+            assert_eq!(replay.image(), image, "{target:?}");
+            replay
+        })
+        .collect()
 }

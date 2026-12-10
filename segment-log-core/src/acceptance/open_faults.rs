@@ -1,6 +1,6 @@
-use super::support::{bounded, fixtures::*};
+use super::support::{bounded, fixtures::*, raw};
 use crate::storage::{
-    Op, Purpose,
+    Call, Op, Purpose,
     sim::{Crash, Event, Fault},
 };
 use crate::*;
@@ -96,7 +96,7 @@ fn failed_open_releases_its_lock_and_can_recover_without_sync_retries() {
 
 /// Given a log whose last acknowledged group is whole on storage, with no close frame after it
 /// When a read of open's scan returns no bytes, although the file holds the bytes it asked for
-/// Then open returns Io and changes no file
+/// Then open returns Io from that read and changes no file
 /// And a later open, and another after a power loss, read the acknowledged record
 /// Cases: OPEN-FAULTS, ORACLE-1
 #[test]
@@ -107,22 +107,79 @@ fn a_short_read_inside_the_newest_segment_fails_open_and_truncates_nothing() {
         let (seed, before) = sim.trace();
         drop(open(&sim));
         let after = sim.trace().1;
-        for target in frame_reads(&after[before.len()..], Purpose::Recovery) {
-            let replay = Sim::replay(seed, &before);
-            let image = replay.image();
-            replay.inject(target.clone(), Fault::Eof);
-            let opened = try_open(&replay).map(|log| log.watermark());
-            assert!(
-                matches!(opened, Err(OpenError::Io(_))),
-                "{target:?} gave {opened:?}"
-            );
-            assert_eq!(replay.image(), image, "{target:?}");
-            let log = open(&replay);
-            assert_eq!(log.watermark(), 1);
-            assert_eq!(log.read(0, 1).unwrap()[0].payload, b"a");
-            drop(log);
-            replay.crash(Crash::PowerLoss, 0);
-            assert_eq!(open(&replay).watermark(), 1);
+        let targets = whole_reads(&after[before.len()..], Purpose::Recovery);
+        for (replay, target) in short_reads_fail_open(seed, &before, &targets, try_open)
+            .into_iter()
+            .zip(&targets)
+        {
+            for crash in [None, Some(Crash::PowerLoss)] {
+                if let Some(mode) = crash {
+                    replay.crash(mode, 0);
+                }
+                let log = open(&replay);
+                assert_eq!(log.watermark(), 1, "{target:?} {crash:?}");
+                let read = log.read(0, 1).unwrap();
+                assert_eq!(read[0].payload, b"a", "{target:?} {crash:?}");
+            }
         }
+    });
+}
+
+/// Given a log whose newest segment holds only its header, as after a roll or at creation
+/// When the read of that header returns no bytes, although the file holds them
+/// Then open returns Io from that read and changes no file: it does not take the header for a
+/// torn one and remove the segment, which would give the log a new id
+/// Cases: OPEN-FAULTS
+#[test]
+fn a_short_read_of_a_whole_newest_header_fails_open_and_removes_nothing() {
+    bounded(|| {
+        for rolled in [false, true] {
+            let sim = Sim::new(222);
+            if rolled {
+                let first = raw::rolled(
+                    [raw::header(raw::VERSION, 0, 1), raw::group(1, 0, &[b"a"])].concat(),
+                    1,
+                );
+                let newest = raw::header(raw::VERSION, 1, 1);
+                raw::install_segments(&sim, &[(0, first), (1, newest)]);
+            } else {
+                let header = raw::header(raw::VERSION, 0, 1);
+                raw::install(&sim, header);
+            }
+            let (seed, before) = sim.trace();
+            drop(open(&sim));
+            let after = sim.trace().1;
+            let newest = Path::new(&raw::segment(u64::from(rolled))).to_path_buf();
+            let header_reads: Vec<_> = whole_reads(&after[before.len()..], Purpose::Open)
+                .into_iter()
+                .filter(|call| call.path == newest && matches!(call.op, Op::Read(0, _)))
+                .collect();
+            short_reads_fail_open(seed, &before, &header_reads, try_open);
+        }
+    });
+}
+
+/// Given a log whose older segment a roll sealed, and whose newest segment holds no group
+/// When a read of the older segment's locator, its footer, its newest group or its closing run
+/// returns no bytes, although the file holds them
+/// Then open returns Io from that read, not Corrupt, and changes no file
+/// Cases: OPEN-FAULTS
+#[test]
+fn a_short_read_of_an_older_segment_fails_open_with_io() {
+    bounded(|| {
+        let sim = Sim::new(223);
+        let first = [raw::header(raw::VERSION, 0, 1), raw::group(1, 0, &[b"a"])].concat();
+        let newest = raw::header(raw::VERSION, 1, 1);
+        raw::install_segments(&sim, &[(0, raw::rolled(first, 1)), (1, newest)]);
+        let (seed, before) = sim.trace();
+        drop(open(&sim));
+        let after = &sim.trace().1[before.len()..];
+        let older = |call: &Call| call.path == Path::new(&raw::segment(0));
+        let targets: Vec<_> = [Purpose::Summary, Purpose::Recovery]
+            .into_iter()
+            .flat_map(|purpose| whole_reads(after, purpose))
+            .filter(older)
+            .collect();
+        short_reads_fail_open(seed, &before, &targets, try_open);
     });
 }
