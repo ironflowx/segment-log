@@ -2,9 +2,12 @@
 //! builds against the M3 and M4 code (scripts/m4-evidence.sh).
 //!
 //! usage:
-//!   sealed_probe build NEW_FIXTURE keyed|unkeyed SEALED_SEGMENTS ROLL_BYTES ACTIVE_BYTES
+//!   sealed_probe build NEW_FIXTURE keyed|unkeyed SEALED_SEGMENTS ROLL_BYTES ACTIVE_BYTES [ACTIVE_GROUP]
 //!   sealed_probe open FIXTURE cold|warm RUNS
 //!   sealed_probe append FIXTURE keyed|unkeyed CALLERS ROUNDS [INTERVAL_US]
+//!
+//! ACTIVE_GROUP is the records in each group of the active segment, 1,000 unless given. One caller
+//! with zero linger writes groups of one, and open reads the active segment frame by frame.
 //!
 //! Unkeyed appends on a keyed fixture keep the history and drop only the key lookup, so the
 //! gap to keyed appends on the same code is what the lookup costs (ADR 0051).
@@ -214,8 +217,15 @@ impl Segments {
     }
 }
 
-fn build(fixture: &Path, keyed: bool, sealed: usize, roll_bytes: u64, active_bytes: u64) {
-    assert!(sealed > 0 && active_bytes < roll_bytes);
+fn build(
+    fixture: &Path,
+    keyed: bool,
+    sealed: usize,
+    roll_bytes: u64,
+    active_bytes: u64,
+    active_group: u64,
+) {
+    assert!(sealed > 0 && active_bytes < roll_bytes && (1..=GROUP).contains(&active_group));
     fs::create_dir(fixture).expect("build needs a new fixture directory");
     let log_dir = fixture.join("log");
     let options = Options {
@@ -226,21 +236,26 @@ fn build(fixture: &Path, keyed: bool, sealed: usize, roll_bytes: u64, active_byt
     let started = Instant::now();
     let log = SegmentLog::open(&log_dir, options).unwrap();
     let mut records = 0;
+    let mut group = GROUP;
     loop {
         let submit = Submit {
-            records: (records..records + GROUP)
+            records: (records..records + group)
                 .map(|i| fixture_record(keyed, i))
                 .collect(),
         };
         let committed = log.append(submit).unwrap().wait().unwrap();
         assert!(!committed.deduplicated);
         assert_eq!(committed.records[0].offset, records);
-        records += GROUP;
+        records += group;
         let segments = Segments::scan(&log_dir);
         assert!(
             segments.files.len() <= sealed + 1,
             "passed the sealed count"
         );
+        // A full segment rolls at the next append, which is then the active segment's first group.
+        if segments.files.len() == sealed && segments.active_bytes() >= roll_bytes {
+            group = active_group;
+        }
         if segments.files.len() == sealed + 1 && segments.active_bytes() >= active_bytes {
             break;
         }
@@ -253,7 +268,10 @@ fn build(fixture: &Path, keyed: bool, sealed: usize, roll_bytes: u64, active_byt
         roll_bytes,
     };
     manifest.write(fixture);
-    println!("BUILD ns={}", started.elapsed().as_nanos());
+    println!(
+        "BUILD ns={} active_group={active_group}",
+        started.elapsed().as_nanos()
+    );
     Segments::scan(&log_dir).print(&manifest);
 }
 
@@ -539,7 +557,7 @@ fn main() {
     let number = |i: usize| -> u64 { args[i].parse().unwrap() };
     let path = |i: usize| Path::new(&args[i]);
     match (args.get(1).map(String::as_str), args.len()) {
-        (Some("build"), 7) => build(
+        (Some("build"), 7 | 8) => build(
             path(2),
             match args[3].as_str() {
                 "keyed" => true,
@@ -549,6 +567,7 @@ fn main() {
             number(4) as usize,
             number(5),
             number(6),
+            if args.len() == 8 { number(7) } else { GROUP },
         ),
         (Some("open"), 5) => open(
             path(2),
@@ -571,7 +590,7 @@ fn main() {
             (args.len() == 7).then(|| Duration::from_micros(number(6))),
         ),
         _ => panic!(
-            "usage: sealed_probe build NEW_FIXTURE keyed|unkeyed SEALED_SEGMENTS ROLL_BYTES ACTIVE_BYTES\n       sealed_probe open FIXTURE cold|warm RUNS\n       sealed_probe append FIXTURE keyed|unkeyed CALLERS ROUNDS [INTERVAL_US]"
+            "usage: sealed_probe build NEW_FIXTURE keyed|unkeyed SEALED_SEGMENTS ROLL_BYTES ACTIVE_BYTES [ACTIVE_GROUP]\n       sealed_probe open FIXTURE cold|warm RUNS\n       sealed_probe append FIXTURE keyed|unkeyed CALLERS ROUNDS [INTERVAL_US]"
         ),
     }
 }

@@ -352,20 +352,20 @@ fn measured_appends_survive_reopen() {
     let now = Instant::now();
     // The closing runs and the log filter are built off the writer, as `SegmentLog::open` builds
     // them (ADR 0061).
-    let hooks = crate::engine::Hooks {
+    let hooks = || crate::engine::Hooks {
         background_seal: true,
         log_filter: crate::engine::LogFilterMode::Background,
         ..Default::default()
     };
     let log = Arc::new(
         if measured {
-            SegmentLog::with_hooks(&path, options(), storage.clone(), hooks)
+            SegmentLog::with_hooks(&path, options(), storage.clone(), hooks())
         } else {
             SegmentLog::with_hooks(
                 &path,
                 options(),
                 Arc::new(Clocked::new(Real::default())),
-                hooks,
+                hooks(),
             )
         }
         .unwrap(),
@@ -553,6 +553,25 @@ fn measured_appends_survive_reopen() {
         after.bytes
     );
     drop(log);
+    // Off by default. Each run opens the log twice: as it ships, for the time, then with each
+    // storage call timed, for the recovery reads' share of it (issue 234).
+    for run in 1..=setting("SEGMENT_LOG_BENCH_REOPENS", 0) {
+        let now = Instant::now();
+        let log = SegmentLog::open(&path, options()).unwrap();
+        let ns = now.elapsed().as_nanos();
+        assert_eq!(log.watermark(), records);
+        drop(log);
+        let storage = Arc::new(Measured::new(false));
+        let now = Instant::now();
+        let log = SegmentLog::with_hooks(&path, options(), storage.clone(), hooks()).unwrap();
+        let timed_ns = now.elapsed().as_nanos();
+        let (reads, read_ns) = storage.timing("Recovery.Read");
+        assert_eq!(log.watermark(), records);
+        drop(log);
+        println!(
+            "REOPENS run={run} ns={ns} timed_ns={timed_ns} recovery_reads={reads} recovery_read_ns={read_ns}"
+        );
+    }
 }
 
 /// Given four paced callers and a 20 ms interval

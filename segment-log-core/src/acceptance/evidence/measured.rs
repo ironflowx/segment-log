@@ -77,6 +77,11 @@ impl Measured {
             parent
         );
     }
+    /// How many calls of one kind ran, and their summed time.
+    pub(super) fn timing(&self, kind: &str) -> (u64, u64) {
+        let metrics = self.metrics.lock().unwrap();
+        metrics.timings.get(kind).copied().unwrap_or_default()
+    }
     pub(super) fn report(&self) {
         for (kind, (count, ns)) in &self.metrics.lock().unwrap().timings {
             println!("STORAGE kind={kind} count={count} sum_ns={ns}");
@@ -90,6 +95,7 @@ impl Storage for Measured {
             Op::SyncData => "SyncData",
             Op::SyncAll => "SyncAll",
             Op::SyncDir => "SyncDir",
+            Op::Read(..) => "Read",
             _ => "Other",
         };
         let kind = format!("{:?}.{name}", call.purpose);
