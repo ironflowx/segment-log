@@ -73,7 +73,7 @@ Option D beat A because only taking the I/O off the writer bounds the writer's t
 
 ## Consequences
 
-- [ADR 0080](0080-a-flush-that-grows-the-segment-grows-it-by-a-step.md), if accepted, amends this decision: the sealer truncates the zeros after the last group before it writes the closing run.
+- [ADR 0080](0080-a-flush-that-grows-the-segment-grows-it-by-a-step.md) proposed to amend this decision, so that the sealer would truncate zeros after the last group before it writes the closing run. It was dropped after its measurement, so this decision stands as written.
 - [ADR 0072](0072-a-simulator-drives-the-log-through-public-storage-a-clock-and-steps.md) amends this decision: in a stepped log, the sealer is a task that the caller schedules, not a thread. Where the writer would wait for it, the writer's step runs its job.
 - Accepted by the owner on 2026-11-19 for the 0.1 release ([issue 133](https://github.com/ironflowx/segment-log/issues/133)).
 - ADR 0061 is amended. Rule 3 ("the writer writes the closing run") is replaced by decision 1–4 here. Its sentence that the sealer does no I/O no longer holds. Its option C is the option chosen here.
