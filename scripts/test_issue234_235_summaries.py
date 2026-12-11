@@ -2,15 +2,17 @@
 import contextlib
 import importlib.util
 import io
+import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 EVIDENCE = Path(__file__).resolve().parent.parent / "docs/evidence"
 
 
-def load(issue):
-    spec = importlib.util.spec_from_file_location(issue, EVIDENCE / issue / "summarize.py")
+def load(issue, name="summarize.py"):
+    spec = importlib.util.spec_from_file_location(issue, EVIDENCE / issue / name)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -108,6 +110,49 @@ class Issue235(unittest.TestCase):
     def test_a_missing_run_stops_it(self):
         with self.assertRaises(SystemExit):
             summary("issue235", flushes([100, 100], [50], [100, 100]))
+
+
+def stepped(mean=70, p99=110, layers=("host", "sparse"), small=0):
+    """The step jobs at the rule's two sizes: append's flush is 100 µs, and its p99 too."""
+    lines = [
+        f"layer={layer} rep={rep} FLUSH job={job} bytes={size} p50_ns={job_mean * 1000} p99_ns={job_p99 * 1000} mean_ns={job_mean * 1000}\n"
+        for layer in layers
+        for size in (4096, 16384)
+        for rep in (1, 2, 3)
+        for job, job_mean, job_p99 in (("append", 100, 100), ("step-64", mean, p99))
+    ]
+    return {"host.txt": f"small={small} layers={' '.join(layers)}\n", "results.txt": "".join(lines)}
+
+
+class Issue235Steps(unittest.TestCase):
+    def test_each_job_runs_on_a_real_file(self):
+        fill = load("issue235", "fill-steps.py")
+        printed = io.StringIO()
+        # macOS has no fdatasync.
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            mock.patch.object(fill.os, "fdatasync", os.fsync, create=True),
+            contextlib.redirect_stdout(printed),
+        ):
+            for job in ("append", "rewrite", "step-64"):
+                fill.one(directory, job, "400", "200")  # 80,000 bytes: the step job grows twice
+        lines = printed.getvalue().splitlines()
+        self.assertEqual([line.split()[1] for line in lines], ["job=append", "job=rewrite", "job=step-64"])
+
+    def test_the_table(self):
+        text = summary("issue235", stepped())
+        self.assertIn("| sparse | 4,096 | step-64 | 3 | 70 (70–70) | 70 (70–70) | 110 (110–110) | 0.70 | 1.10 |", text)
+
+    def test_the_rule_needs_both_numbers(self):
+        self.assertIn("its first half: holds.", summary("issue235", stepped(75, 110)))
+        self.assertIn("its first half: fails.", summary("issue235", stepped(76, 110)))
+        self.assertIn("its first half: fails.", summary("issue235", stepped(75, 111)))
+
+    def test_no_verdict_without_both_layers_or_from_a_small_run(self):
+        for files in (stepped(layers=("host",)), stepped(small=1)):
+            text = summary("issue235", files)
+            self.assertIn("gives no verdict.", text)
+            self.assertNotIn("first half", text)
 
 
 if __name__ == "__main__":

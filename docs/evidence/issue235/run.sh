@@ -11,7 +11,11 @@
 #             host has no blocks for it, so a first write in the guest also allocates on the host
 #   written   the same guest on an image with every block written, so only the guest's ext4 allocates
 #
-# The default is all three. The guest layers need root, /dev/kvm and what scripts/m7/setup.sh needs;
+# ISSUE235_JOBS=steps runs the jobs of fill-steps.py instead, for rule 7 of ADR 0080: append,
+# rewrite, and a file that grows by steps of 64 and 128 KiB, at 400 bytes to 32 KiB a write.
+# ISSUE235_STEP_JOBS and ISSUE235_STEP_SIZES choose other ones, such as "append step-16 step-64".
+#
+# The default is all three layers. The guest layers need root, /dev/kvm and what scripts/m7/setup.sh needs;
 # scripts/m7-session.sh bootstrap installs it. fc-server refuses a host other than the one pinned
 # in scripts/m7/fingerprint: pin it with `scripts/m7-session.sh pin`, or set M7_HOST_CHECK=0 for a
 # rehearsal.
@@ -39,17 +43,30 @@ fi
 work=$(mktemp -d "${M7_WORK:-/tmp}/issue235-XXXX")
 trap 'rm -rf "$work"' EXIT
 
-if [ -n "${ISSUE235_SMALL:-}" ]; then
-	reps=2 image=256M writes_16384=200 writes_262144=100
-else
-	reps=5 image=4G writes_16384=20000 writes_262144=4000
-fi
+case ${ISSUE235_JOBS:-fio} in
+fio)
+	tool=$repo/scripts/m7/flush-jobs flag=--flush-jobs
+	jobs=(append rewrite reserved) sizes=(16384 262144)
+	image=4G writes=([16384]=20000 [262144]=4000)
+	[ -z "${ISSUE235_SMALL:-}" ] || writes=([16384]=200 [262144]=100)
+	;;
+steps)
+	tool=$here/fill-steps.py flag=--fill-steps
+	read -ra jobs <<<"${ISSUE235_STEP_JOBS:-append rewrite step-64 step-128}"
+	read -ra sizes <<<"${ISSUE235_STEP_SIZES:-4096 16384 400 32768}"
+	image=1G writes=([400]=4000 [4096]=4000 [16384]=4000 [32768]=4000)
+	[ -z "${ISSUE235_SMALL:-}" ] || writes=([400]=200 [4096]=200 [16384]=200 [32768]=200)
+	;;
+*) echo "run.sh: unknown ISSUE235_JOBS $ISSUE235_JOBS" >&2; exit 64 ;;
+esac
+reps=5
+[ -z "${ISSUE235_SMALL:-}" ] || reps=2 image=256M
 
 {
 	date -u
 	echo "commit $(git -C "$repo" rev-parse HEAD)"
 	git -C "$repo" status --porcelain
-	echo "small=${ISSUE235_SMALL:-0} layers=${layers[*]} reps=$reps image=$image writes_16384=$writes_16384 writes_262144=$writes_262144 host_check=${M7_HOST_CHECK:-1}"
+	echo "small=${ISSUE235_SMALL:-0} layers=${layers[*]} jobs=${jobs[*]} reps=$reps image=$image sizes=${sizes[*]} writes=${writes[*]} host_check=${M7_HOST_CHECK:-1}"
 	uname -a
 	cat /etc/os-release
 	echo "virt $(systemd-detect-virt 2>/dev/null || true)"
@@ -90,7 +107,7 @@ guest_job() { # guest_job LAYER JOB BYTES WRITES: one job in a new guest on a ne
 		return 1
 	fi
 	# fc-server becomes the VMM, so the limit ends a guest that hangs.
-	M7_VCPUS=${M7_VCPUS:-1} timeout 1800 "$repo/scripts/m7/fc-server" --dir "$dir/log" --flush-jobs "$2" "$3" "$4" || true
+	M7_VCPUS=${M7_VCPUS:-1} timeout 1800 "$repo/scripts/m7/fc-server" --dir "$dir/log" "$flag" "$2" "$3" "$4" || true
 	sync
 	grep "^m7: \(fs\|write_cache\|kernel\|drift\)" "$dir/console.log" | sort -u >>"$out/guest.txt" || true
 	local line
@@ -104,18 +121,17 @@ guest_job() { # guest_job LAYER JOB BYTES WRITES: one job in a new guest on a ne
 }
 
 : >"$out/results.txt"
-jobs=(append rewrite reserved)
 for rep in $(seq "$reps"); do
 	for layer in "${layers[@]}"; do
-		for bytes in 16384 262144; do
-			writes=writes_$bytes
-			for k in 0 1 2; do
-				job=${jobs[(k + rep - 1) % 3]}
+		for bytes in "${sizes[@]}"; do
+			for k in "${!jobs[@]}"; do
+				job=${jobs[(k + rep - 1) % ${#jobs[@]}]}
 				python3 "$repo/scripts/m1-quiet.py" "$out/load.txt"
 				if [ "$layer" = host ]; then
-					line=$("$repo/scripts/m7/flush-jobs" "$work" "$job" "$bytes" "${!writes}")
+					"$repo/scripts/m7/flush-jobs" "$work" settle
+					line=$("$tool" "$work" "$job" "$bytes" "${writes[$bytes]}")
 				else
-					line=$(guest_job "$layer" "$job" "$bytes" "${!writes}")
+					line=$(guest_job "$layer" "$job" "$bytes" "${writes[$bytes]}")
 				fi
 				echo "layer=$layer rep=$rep $line" | tee -a "$out/results.txt"
 			done

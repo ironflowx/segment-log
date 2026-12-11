@@ -2,13 +2,36 @@
 
 Question ([issue 234](https://github.com/ironflowx/segment-log/issues/234)): how long does open take when the newest segment holds one-record groups, and how much of that is its scan's storage calls?
 
-**Open misses the target: 149 ms against 50 ms. The scan's reads take 117 ms, so the rule says to read the newest segment in windows.**
+**After the fix, open meets the target: 31.9 ms against 50 ms, the same as with 1,000-record groups. Before it, open missed the target at 149 ms, because the scan's reads took 117 ms, so the rule said to read the newest segment in windows. [#283](https://github.com/ironflowx/segment-log/pull/283) did that.**
 
-## Host
+## After the fix
+
+Hetzner auction #3131427, 2026-12-11, cancelled the same day: EPYC 7502P (32 cores, 64 threads), 128 GB, Debian 12 (6.1.0-56-amd64), with the kernel's default CPU mitigations. `/tmp` is ext4 (`rw,noatime`) on a Samsung PM983 `MZQLB1T9HAJR-00007` (1.92 TB), firmware `EDA5502Q`, with no volatile write cache. Debian is on the other drive, of the same model. `scripts/m7-session.sh bootstrap` set it up unchanged. rustc 1.100.1. `main` at `907d0ac`, which holds #283. Medians, with the range.
+
+| Commit | Active segment | Cache | Frames | Opens | Open ms |
+| --- | --- | --- | --- | --- | --- |
+| `907d0ac` | 1000-record groups, 4440696 bytes | warm | 15 | 25 | 31.0 (27.9–74.4) |
+| `907d0ac` | 1000-record groups, 4440696 bytes | cold | 15 | 25 | 88.8 (87.2–111.2) |
+| `907d0ac` | 1-record groups, 4194384 bytes | warm | 12,483 | 25 | 31.9 (30.0–73.0) |
+| `907d0ac` | 1-record groups, 4194384 bytes | cold | 12,483 | 25 | 89.3 (86.6–108.2) |
+
+The next table is from logs with no sealed segment, so its opens load no key filters and take less time: 4.1 ms at 4 MiB, not 31.9 ms.
+
+| Segment bytes | Frames | Opens | Open ms | Timed open ms | Scan reads | Scan reads ms | Share of the timed open |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 4,194,384 | 12,483 | 25 | 4.1 (4.0–6.1) | 4.1 (4.1–6.3) | 65 | 0.8 (0.8–1.2) | 20% |
+| 16,777,248 | 49,932 | 25 | 14.7 (14.6–15.0) | 14.7 (14.7–14.9) | 257 | 3.0 (3.0–3.1) | 21% |
+| 62,914,752 | 187,246 | 25 | 58.4 (57.2–59.4) | 59.0 (57.5–60.2) | 961 | 12.1 (12.0–12.2) | 20% |
+
+The scan of the 4 MiB segment now makes 65 reads in 0.8 ms, where it made 24,968 in 117 ms. The windows serve the other sizes in the same way: a 60 MiB segment opens in 58 ms, where it took 1.7 s.
+
+## Before the fix
+
+### Host
 
 Hetzner auction #3131653, 2026-12-11, cancelled the same day: EPYC 7502P (32 cores, 64 threads), 128 GB, Debian 12 (6.1.0-56-amd64), with the kernel's default CPU mitigations. `/tmp` is ext4 (`rw,noatime`) on a Samsung PM983 `MZQLB960HAJR-00007`, firmware `EDA5502Q`, with no volatile write cache. `scripts/m7-session.sh bootstrap` set it up, changed to put Debian on the second drive, a PM963. Commit `4faf645`, rustc 1.100.1.
 
-## Results
+### Results
 
 ![Median times on one scale. The whole open takes 32.0 ms with 1,000-record groups in the newest 4 MiB, and 149.2 ms with one-record groups, against a target of 50 ms or less. The reads of the one-record segment alone take 106.4 ms when the file is opened and closed for each read, 14.9 ms with the file kept open, and 0.5 ms in 64 KiB windows.](../../images/open-one-record-groups.svg)
 
@@ -33,7 +56,7 @@ The next table is from logs with no sealed segment, so its opens load no key fil
 
 Open grows with the frames in the newest segment. A segment of one-record groups just below the 64 MiB roll size takes 1.7 s.
 
-### Where a read's time goes
+#### Where a read's time goes
 
 A small C program read the 4 MiB segment frame by frame, as the scan does, 25 times each way. It decodes nothing.
 
