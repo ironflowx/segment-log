@@ -53,7 +53,7 @@ fn payloads() -> Vec<Vec<u8>> {
 /// reads for the long group
 /// And every record comes back
 ///
-/// Cases: OPEN-SCAN-WINDOWS, READ-BOUNDED
+/// Cases: OPEN-SCAN-WINDOWS
 #[test]
 fn open_reads_a_segment_of_small_groups_in_windows() {
     const WINDOW: u64 = 4096;

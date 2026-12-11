@@ -2,6 +2,14 @@
 
 Each release lists its API breaks with a migration note, its format version bumps and the protocol versions it speaks ([ADR 0064](docs/decisions/0064-the-0-1-compatibility-promise.md)). The crates and the Go client (`clients/go/vX.Y.Z`) share one version.
 
+## Unreleased
+
+### Fixed
+
+- **Open is faster when the newest segment holds many small groups** ([issue 234](https://github.com/ironflowx/segment-log/issues/234)). Its scan read every frame with two storage calls, and the core's own storage opens and closes the file for each. One caller that waits for each append writes a frame per record, so a 4 MiB segment took about 25,000 calls. The scan now reads 64 KiB at a time. `repair` and `LogReader::open` use the same scan. A `Storage` supplied through the `simulation` feature gets fewer and longer reads from open.
+
+No API break. No format change. The protocol versions are unchanged.
+
 ## 0.4.0 - 2026-12-10
 
 - **Speaks protocol versions:** 2.
