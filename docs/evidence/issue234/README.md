@@ -13,7 +13,7 @@ Question ([issue 234](https://github.com/ironflowx/segment-log/issues/234)): how
 
 ## Rule set before the run
 
-The issue asks for windowed reads only if the scan takes a large share of the 50 ms target. This record proposes 10 ms, a fifth of the target, for the owner to confirm before the run:
+The issue asks for windowed reads only if the scan takes a large share of the 50 ms target. The owner set "large" at 10 ms, a fifth of the target, on 2026-12-11:
 
 - **The recovery reads of the 4 MiB segment take 10 ms or more at the median:** read the newest segment in windows. That is the recovery path, so it needs the crash cases that the issue lists.
 - **Less than 10 ms:** close the issue with this record.

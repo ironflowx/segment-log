@@ -16,7 +16,7 @@ Question ([issue 235](https://github.com/ironflowx/segment-log/issues/235)): doe
 
 [`scripts/m7/flush-jobs`](../../../scripts/m7/flush-jobs) runs one job and reports the latency of the `fdatasync` calls alone. It checks the file's size and its unwritten extents before and after, because `fio` can reserve or lay out a file on its own, and then two jobs would be the same one.
 
-The log has two known deployments: in an application's process, on the host's file system, and behind the server in the Firecracker guest that [ADR 0059](../../decisions/0059-m7-qualifies-firecracker-on-a-dedicated-nvme-host.md) qualifies. That guest has ext4 on a raw volume image on the host's ext4. The image starts sparse, so the first write to a block in the guest also makes the host allocate one. The jobs run on three layers:
+The log is a library, so this record covers both ways to deploy it: in an application's process, on the host's file system, and behind the server in the Firecracker guest that [ADR 0059](../../decisions/0059-m7-qualifies-firecracker-on-a-dedicated-nvme-host.md) qualifies. That guest has ext4 on a raw volume image on the host's ext4. The image starts sparse, so the first write to a block in the guest also makes the host allocate one. The jobs run on three layers:
 
 | Layer | What allocates on a first write |
 | --- | --- |
@@ -34,7 +34,7 @@ For each layer and size, on the p50 of the flush:
 - **Rewrite clearly faster:** it is more than 10% below append in every repetition. A repetition runs the three jobs in a row, so a drive that slows down later slows all three. Write an ADR for segments that are written before use. Reserving is enough if its median is within 10% of rewrite's.
 - **Anything else is not clear.** Look at the runs before a decision.
 
-The layer that matches production decides, and the owner names it before the run. If that is the ADR 0059 stack, and rewrite is faster on the sparse layer but not on the written one, then the cost is the host's allocation. Writing the image once before use removes that without a change to the log.
+The host and sparse layers both decide, because the log runs on either (owner, 2026-12-11). A clear gain on one of them is enough for the ADR, which then says what the other gains. The exception is a gain on the sparse layer alone, with none on the written one: then the cost is the host's allocation, and writing the image once before use removes it without a change to the log.
 
 ## To run it
 
