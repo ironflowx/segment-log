@@ -1,0 +1,123 @@
+#!/usr/bin/env python3
+"""One fio flush job of issue 235 on DIR's filesystem, on a host or in an M7 guest:
+
+    flush-jobs DIR append|rewrite|reserved BYTES WRITES
+    flush-jobs DIR settle                                 only waits for DIR's drive to be idle
+
+Each job writes BYTES at the next position, then calls fdatasync, WRITES times:
+
+    append    to the end of a file, which grows, as it does for the writer's group frames
+    rewrite   over blocks that were written and flushed before
+    reserved  into space that fallocate reserved and nothing wrote
+
+It prints one FLUSH line. It fails if the file's size or its extents show that fio ran another job
+than the one asked for, because fio can reserve or lay out a file on its own.
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+
+
+def run(*words):
+    return subprocess.run(words, check=True, stdout=subprocess.PIPE, text=True).stdout
+
+
+def unwritten(path):
+    """Bytes of the file that are reserved and not written."""
+    total = 0
+    for line in run("filefrag", "-v", "-b1", path).splitlines():
+        # ext:  logical_offset:  physical_offset:  length:  expected:  flags
+        extent = re.match(r"\s*\d+:\s*\d+\.\.\s*\d+:\s*\d+\.\.\s*\d+:\s*(\d+):(.*)", line)
+        if extent and "unwritten" in extent[2]:
+            total += int(extent[1])
+    return total
+
+
+def settle(directory):
+    """Waits, at most a minute, until DIR's drive is busy for less than 2% of two seconds, so that
+    the writes that prepared a job are not in its flushes. Returns the seconds it took."""
+    device = os.stat(directory).st_dev
+    stat = f"/sys/dev/block/{os.major(device)}:{os.minor(device)}/stat"
+    if not os.path.exists(stat):
+        sys.exit(f"flush-jobs: {directory} is not on a block device")
+    started = time.monotonic()
+    busy = None
+    while time.monotonic() - started < 60:
+        with open(stat) as file:
+            now = int(file.read().split()[9])  # milliseconds with a request in flight
+        if busy is not None and now - busy < 40:
+            break
+        busy = now
+        time.sleep(2)
+    return round(time.monotonic() - started)
+
+
+def expect(what, got, want):
+    if got != want:
+        sys.exit(f"flush-jobs: {what} is {got}, not {want}")
+
+
+def main(directory, job, size, writes):
+    size, writes = int(size), int(writes)
+    path = os.path.join(directory, "flush-jobs.dat")
+    length = size * writes
+    if os.path.exists(path):
+        os.remove(path)
+    if job == "append":
+        open(path, "x").close()
+    elif job == "rewrite":
+        with open(path, "xb") as file:
+            for at in range(0, length, 1 << 20):
+                file.write(b"\xa5" * min(1 << 20, length - at))
+            file.flush()
+            os.fsync(file.fileno())
+    elif job == "reserved":
+        # Twice the job's bytes, so that the half it leaves shows that fio did not lay the file out.
+        run("fallocate", "-l", str(2 * length), path)
+    else:
+        sys.exit(f"flush-jobs: unknown job {job}")
+    os.sync()
+    before, reserved = os.path.getsize(path), unwritten(path)
+    expect("the size before", before, {"append": 0, "rewrite": length, "reserved": 2 * length}[job])
+    expect("the unwritten space before", reserved, 2 * length if job == "reserved" else 0)
+    settled = settle(directory)
+    # An append also gets twice the size to grow into, so that a file that fio sized first ends longer.
+    report = run(
+        "fio", "--output-format=json", "--name=flush", f"--filename={path}", "--rw=write", f"--bs={size}",
+        f"--size={length if job == 'rewrite' else 2 * length}", f"--number_ios={writes}", "--ioengine=psync",
+        "--fdatasync=1", "--fallocate=none", "--file_append=1" if job == "append" else "--overwrite=1",
+        "--percentile_list=50:99:99.9",
+    )  # fmt: skip
+    (result,) = json.loads(report[report.index("{") :])["jobs"]
+    expect("fio's error", result["error"], 0)
+    expect("the writes", result["write"]["total_ios"], writes)
+    flush, write = result["sync"]["lat_ns"], result["write"]["clat_ns"]
+    # fio does not flush after its last write.
+    expect("the flushes", flush["N"], writes - 1)
+    os.sync()
+    after = os.path.getsize(path)
+    expect("the size after", after, length if job == "append" else before)
+    expect("the unwritten space after", unwritten(path), length if job == "reserved" else 0)
+    at = flush["percentile"]
+    print(
+        f"FLUSH job={job} bytes={size} writes={writes} flushes={flush['N']} "
+        f"p50_ns={at['50.000000']} p99_ns={at['99.000000']} p999_ns={at['99.900000']} max_ns={flush['max']} "
+        f"mean_ns={flush['mean']:.0f} write_p50_ns={write['percentile']['50.000000']} "
+        f"start_bytes={before} end_bytes={after} settle_s={settled}"
+    )
+    os.remove(path)
+    os.sync()
+
+
+if __name__ == "__main__":
+    if len(sys.argv) == 3 and sys.argv[2] == "settle":
+        settle(sys.argv[1])
+        sys.exit()
+    if len(sys.argv) != 5:
+        sys.exit(__doc__)
+    # filefrag is in sbin, which the guest's init does not search.
+    os.environ["PATH"] = os.environ.get("PATH", "/usr/bin:/bin") + ":/usr/sbin:/sbin"
+    main(*sys.argv[1:])

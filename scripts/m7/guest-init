@@ -61,6 +61,13 @@ if [ "${1:-}" = --probe ]; then
 	umount /mnt
 	reboot -f
 fi
+# Issue 235: one fio flush job runs in place of the server (docs/evidence/issue235/run.sh).
+if [ "${1:-}" = --flush-jobs ]; then
+	shift
+	/segment-log-flush-jobs /mnt "$@" 2>&1 | sed 's/^/m7: /'
+	umount /mnt
+	reboot -f
+fi
 mount -t tmpfs run /run
 # Samples twice a second, so that a fill test of a few seconds shows where it fired.
 [ -z "$alert" ] || /segment-log-capacity-alert guest /mnt "$alert" 0.5 &
