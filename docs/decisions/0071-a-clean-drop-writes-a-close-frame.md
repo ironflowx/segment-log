@@ -100,7 +100,7 @@ We chose the close frame because it closes the clean-drop case at the cost of on
 
 ## Consequences
 
-- [ADR 0080](0080-a-flush-that-grows-the-segment-grows-it-by-a-step.md), if accepted, amends this decision: a clean drop truncates the zeros after the last group before it writes the close frame.
+- [ADR 0080](0080-a-flush-that-grows-the-segment-grows-it-by-a-step.md) proposed to amend this decision, so that a clean drop would truncate zeros after the last group before it writes the close frame. It was dropped after its measurement, so this decision stands as written.
 - [ADR 0072](0072-a-simulator-drives-the-log-through-public-storage-a-clock-and-steps.md) adds a stepped log, whose drop is a crash and writes no close frame. Its `close()` writes one, as a drop of `SegmentLog` does.
 - [PR #190](https://github.com/ironflowx/segment-log/pull/190) corrects Enforcement to name what the tests check: `DROP-CLOSE-FRAME` cuts the close frame's write and flush, while the roll crash scenarios cover the pending closing run, and `FORMAT-MIXED` keeps its format-version hook as a stand-in for a version 3 build. What enforcement checks is unchanged.
 - Accepted by the owner on 2026-11-20, for 0.2.0 ([issue #183](https://github.com/ironflowx/segment-log/issues/183)).

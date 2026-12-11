@@ -1,7 +1,7 @@
 ---
 id: "0080"
 title: "A flush that grows the segment grows it by a step of zeros, and no segment is written whole before use"
-status: proposed
+status: deprecated
 date: 2026-12-11
 deciders: []
 supersedes: null
@@ -92,6 +92,7 @@ We accept on purpose that large groups gain nothing. Their flush is mostly the t
 
 ## Consequences
 
+- **Dropped (owner, 2026-12-11).** Rule 7 failed on a named Linux host ([record](../evidence/issue235/README.md#growing-in-steps-the-run-of-rule-7), [#285](https://github.com/ironflowx/segment-log/pull/285)). With 64 KiB steps the mean flush fell to 0.28–0.58 of append's, but its p99 rose to 1.55 and 1.24 times append's at 4 and 16 KiB in process, and 1.16 times at 16 KiB in the guest. Steps of 16 and 32 KiB did not keep the p99 in process either. Option A stays: the writer appends as before. Nothing in this decision was built, including the advice of option E, which needs its own ADR if it is wanted. The amendments of ADR 0067 and ADR 0071 do not apply. The rest of this record is the decision as it was proposed.
 - **Who gains:** logs with few callers, and most of all with zero linger, where an append is one flush. In the [first look](../evidence/issue235/README.md#growing-in-steps-a-first-look) the mean flush falls to 0.28 of append's at 4 KiB, 0.44 at 16 KiB and 0.66 at 32 KiB.
 - **Who does not:** 1,000 callers in a closed loop, whose groups are too large, so the throughput target gains nothing. With the default linger an append still waits 1 ms, so it gets faster by the time saved on the flush and no more.
 - A log of small groups writes up to twice its bytes to the drive. Each growing flush also writes file system metadata, which the other flushes now skip. Nobody has measured the sum, so nothing is claimed about wear.
