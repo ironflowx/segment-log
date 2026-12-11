@@ -50,9 +50,7 @@ mod read_only {
             read_exact(self.0, path, purpose, position, length)
         }
 
-        /// The frame at `position` that ends at or before `limit`, or `None` if its length does
-        /// not fit. `limit` is within the file, so a read that returns short is an error, never a
-        /// frame that is not valid: open truncates at a frame that is not valid.
+        /// The one frame at `position` (`Frames::at`).
         pub(in crate::engine) fn frame(
             &self,
             path: &Path,
@@ -60,22 +58,80 @@ mod read_only {
             position: u64,
             limit: u64,
         ) -> io::Result<Option<Vec<u8>>> {
-            let envelope = self.read(path, purpose, position, 8)?;
-            let Ok(envelope) = <[u8; 8]>::try_from(envelope) else {
-                // Fewer than 8 bytes before `limit` hold no frame. With 8 there, the read was cut.
-                return match position.checked_add(8) {
-                    Some(end) if end <= limit => Err(io::ErrorKind::UnexpectedEof.into()),
-                    _ => Ok(None),
-                };
-            };
-            let body = u32::from_le_bytes(envelope[..4].try_into().unwrap()) as usize;
-            let length = body as u64 + 8;
+            // With no read window, the last read is the frame alone.
+            let mut frames = self.frames(path, purpose, limit, 0);
+            let found = frames.at(position)?.is_some();
+            Ok(found.then_some(frames.window))
+        }
+
+        /// The frames before `limit`, for a caller that goes through them in file order.
+        pub(in crate::engine) fn frames<'b>(
+            &'b self,
+            path: &'b Path,
+            purpose: Purpose,
+            limit: u64,
+            read_window: u64,
+        ) -> Frames<'b> {
+            Frames {
+                storage: self,
+                path,
+                purpose,
+                limit,
+                read_window,
+                start: 0,
+                window: vec![],
+            }
+        }
+    }
+
+    /// Reads up to `read_window` bytes at a time, so that small frames share a read.
+    pub(in crate::engine) struct Frames<'a> {
+        storage: &'a ReadOnly<'a>,
+        path: &'a Path,
+        purpose: Purpose,
+        limit: u64,
+        read_window: u64,
+        /// The position of the first byte in `window`.
+        start: u64,
+        window: Vec<u8>,
+    }
+
+    impl Frames<'_> {
+        /// The frame at `position` that ends at or before `limit`, or `None` if its length does
+        /// not fit. `limit` is within the file, so a read that returns short is an error, never a
+        /// frame that is not valid: open truncates at a frame that is not valid.
+        pub(in crate::engine) fn at(&mut self, position: u64) -> io::Result<Option<&[u8]>> {
+            let left = self.limit.saturating_sub(position);
+            let envelope = codec::ENVELOPE_LEN;
+            if left < envelope as u64 {
+                return Ok(None);
+            }
+            let bytes = self.bytes(position, envelope)?;
+            let body = u32::from_le_bytes(bytes[..4].try_into().unwrap()) as usize;
             if !(codec::BODY_HEADER_LEN..=codec::FRAME_BODY_LIMIT).contains(&body)
-                || position.checked_add(length).is_none_or(|end| end > limit)
+                || (envelope + body) as u64 > left
             {
                 return Ok(None);
             }
-            self.read_exact(path, purpose, position, body + 8).map(Some)
+            self.bytes(position, envelope + body).map(Some)
+        }
+
+        /// The `length` bytes at `position`, which end at or before `limit`. A window that does not
+        /// hold them all is read again from `position`, so it can be longer than `read_window`.
+        fn bytes(&mut self, position: u64, length: usize) -> io::Result<&[u8]> {
+            let held = self.start..=self.start + self.window.len() as u64;
+            if !held.contains(&position) || held.end() - position < length as u64 {
+                let wanted = self.read_window.min(self.limit - position) as usize;
+                self.window = self.storage.read_exact(
+                    self.path,
+                    self.purpose,
+                    position,
+                    wanted.max(length),
+                )?;
+                self.start = position;
+            }
+            let at = (position - self.start) as usize;
+            Ok(&self.window[at..at + length])
         }
     }
 }
@@ -613,6 +669,7 @@ pub(super) fn scan(
         return Err(ScanError::Limit(u64::from(u32::MAX) + 1));
     }
     let mut position = codec::HEADER_LEN as u64;
+    let mut frames = storage.frames(path, Purpose::Recovery, length, kept.limits.read_window);
     let mut state = RunState::Groups;
     let mut epoch = kept.epoch;
     let mut run = vec![];
@@ -633,7 +690,7 @@ pub(super) fn scan(
         if position == length && state == RunState::Groups {
             return Ok(end(position, Ending::Groups, last, close, tails, keys));
         }
-        let Some(bytes) = storage.frame(path, Purpose::Recovery, position, length)? else {
+        let Some(bytes) = frames.at(position)? else {
             return Ok(end(
                 state.stop(position),
                 Ending::Stopped,
@@ -643,7 +700,7 @@ pub(super) fn scan(
                 keys,
             ));
         };
-        let frame = codec::decode(log, &bytes)
+        let frame = codec::decode(log, bytes)
             .ok()
             .filter(|f| f.base_offset == kept.published.watermark && f.epoch >= epoch);
         let Some(frame) = frame else {
@@ -661,7 +718,7 @@ pub(super) fn scan(
         // A close frame holds no record; a version 3 segment never holds one (ADR 0071).
         if closes && state == RunState::Groups && matches!(frame.body, codec::Body::Close) {
             kept.epoch = epoch;
-            close = Some((position, bytes.clone()));
+            close = Some((position, bytes.to_vec()));
             position = next;
             continue;
         }
@@ -697,18 +754,18 @@ pub(super) fn scan(
                 kept.published
                     .publish(GroupSpan::of(position, bytes.len(), &group), &group);
                 kept.last_group = Some((base, position));
-                last = Some((position, bytes));
+                last = Some((position, bytes.to_vec()));
             }
             Step::Run(next) => {
                 state = next;
-                run.push(bytes);
+                run.push(bytes.to_vec());
             }
             Step::Stop { at } => {
                 return Ok(end(at, Ending::Stopped, last, close, tails, keys));
             }
             Step::Rolled { start, footer } => {
                 kept.epoch = epoch;
-                run.push(bytes);
+                run.push(bytes.to_vec());
                 let next = kept.published.watermark;
                 let mut entries = hash.entries(&keys);
                 let built = closing::roll_run(log, base, epoch, next, start, &tails, &mut entries);
@@ -725,7 +782,7 @@ pub(super) fn scan(
             }
             Step::Sealed { start } => {
                 kept.epoch = epoch;
-                run.push(bytes);
+                run.push(bytes.to_vec());
                 let next = kept.published.watermark;
                 let built = closing::seal_run(log, epoch, next, start, &tails);
                 matches_groups(&run, &built, start)?;
