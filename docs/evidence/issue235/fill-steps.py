@@ -37,6 +37,7 @@ def flushes(path, job, size, writes):
     os.fsync(file)
     os.sync()
     time.sleep(0.2)
+    before = os.fstat(file).st_size
     position, filled, times, writing = 0, 0, [], 0
     for _ in range(writes):
         data, end = payload, position + size
@@ -50,7 +51,8 @@ def flushes(path, job, size, writes):
         times.append((time.perf_counter_ns() - started) / 1000)
         writing += started - began
         position = end
-    assert os.fstat(file).st_size == max(position, filled)
+    # A rewrite must not grow the file. The other jobs end where they wrote last.
+    assert os.fstat(file).st_size == (before if job == "rewrite" else max(position, filled))
     os.close(file)
     os.remove(path)
     return sorted(times), writing / writes / 1000

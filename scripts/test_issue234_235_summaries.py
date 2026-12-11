@@ -2,15 +2,17 @@
 import contextlib
 import importlib.util
 import io
+import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 EVIDENCE = Path(__file__).resolve().parent.parent / "docs/evidence"
 
 
-def load(issue):
-    spec = importlib.util.spec_from_file_location(issue, EVIDENCE / issue / "summarize.py")
+def load(issue, name="summarize.py"):
+    spec = importlib.util.spec_from_file_location(issue, EVIDENCE / issue / name)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -123,6 +125,20 @@ def stepped(mean=70, p99=110, layers=("host", "sparse"), small=0):
 
 
 class Issue235Steps(unittest.TestCase):
+    def test_each_job_runs_on_a_real_file(self):
+        fill = load("issue235", "fill-steps.py")
+        printed = io.StringIO()
+        # macOS has no fdatasync.
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            mock.patch.object(fill.os, "fdatasync", os.fsync, create=True),
+            contextlib.redirect_stdout(printed),
+        ):
+            for job in ("append", "rewrite", "step-64"):
+                fill.one(directory, job, "400", "200")  # 80,000 bytes: the step job grows twice
+        lines = printed.getvalue().splitlines()
+        self.assertEqual([line.split()[1] for line in lines], ["job=append", "job=rewrite", "job=step-64"])
+
     def test_the_table(self):
         text = summary("issue235", stepped())
         self.assertIn("| sparse | 4,096 | step-64 | 3 | 70 (70–70) | 70 (70–70) | 110 (110–110) | 0.70 | 1.10 |", text)
