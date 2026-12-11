@@ -16,7 +16,15 @@ jobs:
     # Same pin as ci.yml.
     runs-on: ubuntu-26.04
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The next step needs origin/main and the history to it.
+          fetch-depth: 0
+      # It stops a tag on the wrong commit. It does not stop an attacker, whose tag runs the
+      # release.yml of its own commit: the repository's tag rules do that (issue 238).
+      - name: The tagged commit is on main
+        run: |
+          git merge-base --is-ancestor HEAD origin/main || { echo "$GITHUB_REF_NAME is not on main" >&2; exit 1; }
       - name: The tag matches the workspace version
         run: |
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
