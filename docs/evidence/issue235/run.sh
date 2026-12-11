@@ -126,6 +126,7 @@ for rep in $(seq "$reps"); do
 				job=${jobs[(k + rep - 1) % ${#jobs[@]}]}
 				python3 "$repo/scripts/m1-quiet.py" "$out/load.txt"
 				if [ "$layer" = host ]; then
+					"$repo/scripts/m7/flush-jobs" "$work" settle
 					line=$("$tool" "$work" "$job" "$bytes" "${writes[$bytes]}")
 				else
 					line=$(guest_job "$layer" "$job" "$bytes" "${writes[$bytes]}")
