@@ -126,7 +126,8 @@ impl Tables {
 }
 
 /// The length of file position that reads work in: a frame table keeps one frame for each, and one
-/// read of small group frames covers about one (ADR 0069, ADR 0074).
+/// read of small group frames covers about one (ADR 0069, ADR 0074). Open's scan reads as much at
+/// a time.
 pub(super) const READ_WINDOW: u64 = 64 * 1024;
 /// A frame envelope and its body header.
 pub(super) const PREFIX: usize = 8 + codec::BODY_HEADER_LEN;

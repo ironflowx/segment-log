@@ -100,8 +100,8 @@ pub(crate) struct Limits {
     /// The format version this build writes, and the newest it reads. Tests raise it to stand in
     /// for a later build until a real version 4 exists (ADR 0064, Enforcement).
     pub format_version: u16,
-    /// `view::READ_WINDOW`. Not an option: only test and fuzz builds lower it, so that a read works in many windows
-    /// of a small segment (issue 239).
+    /// `view::READ_WINDOW`. Not an option: only test and fuzz builds lower it, so that a read, and
+    /// open's scan, work in many windows of a small segment (issue 239).
     pub read_window: u64,
 }
 #[cfg(test)]
