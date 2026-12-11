@@ -21,46 +21,9 @@ It is not a broker. It has no replication, consumer groups, retention or compact
 
 ![A Rust program calls append in its own process. A Go program sends requests over a Unix socket, or vsock from a guest, to segment-log-server, one process per log, which runs the same core. Both ways lead to the accept queue. One writer thread packs appends into a group and one fsync makes it durable in the segment files, on a volume that outlives the guest. After the guest exits, LogReader reads the sealed history.](docs/images/two-ways-in-one-writer.svg)
 
-## Benchmarks
-
-The targets and their conditions are in the [PRD](docs/prd.md#footprint-and-performance-targets).
-
-| Measure | Result | Evidence |
-| --- | --- | --- |
-| Append throughput, in process, bare-metal local NVMe | 62,203 records/s (closed-loop median) | [issue 49](docs/evidence/issue49/README.md) |
-| Open time, keyed, warm page cache, 100 sealed segments | 38.6 ms (p50) | [M4](docs/evidence/m4/completion.md) |
-| Server binary, stripped musl | 1,049,384 bytes | [M6](docs/evidence/m6/completion.md) |
-| Server idle resident set, empty log | 1,240 KiB | [M6](docs/evidence/m6/completion.md) |
-| Guest append throughput, Firecracker over hybrid vsock | 52,860 records/s (target ≥ 50,000), 1,000 callers over 16 connections | [guest benchmark](docs/evidence/m7/qualification.md#guest-benchmark-and-49) |
-| Guest append latency p99, paced at the target rate | 69.2 ms; misses the target, a known 0.1 limit ([ADR 0063](docs/decisions/0063-the-guest-benchmark-shares-pipelined-connections.md)) | [guest benchmark](docs/evidence/m7/qualification.md#guest-benchmark-and-49) |
-| Soak, in process, 60 million keyed records across 265 segments | 127,914 records/s, reopen in 219 ms, 0 correctness errors | [issue 47](docs/evidence/issue47/README.md) |
-| Sequential scan, one reader, 64-record calls, 43 sealed segments | 2.2 µs p50 (12,009,621 records/s) | [read and write speed](docs/evidence/read-write-speed/README.md#the-issue-177-workload) |
-| Random read, one reader, 64-record calls, 43 sealed segments | 108.2 µs p50 | [read and write speed](docs/evidence/read-write-speed/README.md#the-issue-177-workload) |
-| Storage qualification of the guest stack | Qualified: every MUST requirement passes on one host, including 30 host power losses | [qualification record](docs/evidence/m7/qualification.md) |
-
-The issue 49 host's paced p99 missed its bound because sealing at roll stalled the writer ([issue 107](https://github.com/ironflowx/segment-log/issues/107)). [ADR 0061](docs/decisions/0061-a-sealer-thread-builds-the-key-frames-off-the-writer.md) moved that work to a sealer thread. On the M7 requalification host (EPYC 7401P) every roll kept the writer for 0.42–0.80 ms, and paced p99 was 29.1 ms against a 1.94 ms bound, 0 of 5 runs ([qualification record](docs/evidence/m7/qualification.md#guest-benchmark-and-49)). The miss was the free of the rolled segment's key map on another thread, which stalled the writer in glibc malloc ([issue 154](https://github.com/ironflowx/segment-log/issues/154)). [#198](https://github.com/ironflowx/segment-log/pull/198) keeps a segment's keys in one buffer, so that free is a few frees. On an EPYC 7502P slowed to 24 cores at 1.5 GHz, where the code before the fix misses the bound (p99 12.7 ms against 2.13 ms, 0 of 5 runs), the fix meets it (p99 1.50 ms against 2.12 ms, 5 of 5) ([issue 154 record](docs/evidence/issue154/README.md#the-fix-where-the-base-misses-the-bound)). The 7401P itself has not run with the fix.
-
-Reader numbers are from the [read and write speed record](docs/evidence/read-write-speed/README.md#the-issue-177-workload). One reader through `LogReader` read a sealed log of 10,000,000 keyed records in 43 segments from the page cache, 64 records per call, for 10 s, in 3 rounds. Measured on 2026-12-09 on an Apple M4 Mac mini (10 cores, 24 GiB, macOS 27.2.1), with the log on APFS on an external Samsung PSSD P7 (firmware SXGD0PCQ), rustc 1.100.0, release build. A scan took 2.2 µs p50 (12,009,621 records/s) and a random read 108.2 µs p50. Before two changes, the same host and log gave 191.5 µs p50 (393,993 records/s) and 215.9 µs p50. The changes: a reader reuses the group frame it last stopped inside ([ADR 0074](docs/decisions/0074-reads-reuse-the-frame-the-run-and-the-handle-they-last-used.md)), and CRC-32C uses the processor's instruction ([ADR 0075](docs/decisions/0075-crc-32c-uses-the-processors-instruction-behind-one-unsafe-call.md)). A random read still reads and checks a whole frame. One record of the newest segment took 0.8 µs p50 before and after ([same record](docs/evidence/read-write-speed/README.md#reads)).
-
-![The median time of one read call of 64 records, before and after the two changes, on a scale where each step is 10 times more. A scan of 43 sealed segments went from 191.5 to 2.2 microseconds and a random read from 215.9 to 108.2. On a log of one-record groups, a scan went from 24.2 to 9.9 microseconds and a random read from 25.6 to 19.4.](docs/images/read-times.svg)
-
-A Mac on APFS is not the deployment stack, and no Linux host has run these reads since the two changes. The [issue 177 record](docs/evidence/issue177/README.md) has the read path before them, with a [Linux rerun](docs/evidence/issue177/README.md#linux-rerun).
-
-### How this compares
-
-The numbers come from different hardware.
-
-| Durability | System | Reported |
-| --- | --- | --- |
-| `fsync` before ack | segment-log | 62,203 to 228,592 rec/s ([issue 49](docs/evidence/issue49/README.md), [issue 154](docs/evidence/issue154/README.md)) |
-| `fsync` before ack | SQLite WAL, `synchronous=FULL` | about 2,450 to 5,535 commits/s ([Martini](https://mitjamartini.com/en/posts/2026/10/sqlite-resilience-on-hetzner/), [ZeroExp](https://zeroexp.dev/library/sqlite-synchronous-normal)) |
-| `fsync` before ack | NATS JetStream, sync always | 2,532 msg/s ([nats-server#8810](https://github.com/nats-io/nats-server/issues/8810)) |
-| `fsync` every 2 minutes | NATS JetStream, defaults | 106,390 msg/s ([nats-server#8810](https://github.com/nats-io/nats-server/issues/8810)) |
-| no `fsync` by default | Kafka, single node | 326,797 rec/s ([test](https://computingforgeeks.com/kafka-vs-redpanda-benchmarks/)) |
-
-The footprint is about a 1 MB binary and a 1,240 KiB idle resident set ([M6](docs/evidence/m6/completion.md)), against Kafka at 1,215 MB and Redpanda at 3,420 MB idle ([test](https://computingforgeeks.com/kafka-vs-redpanda-benchmarks/)).
-
 ## Quickstart
+
+The library needs Rust 1.95 or later. Use Linux with a local ext4 or xfs filesystem for real data. macOS works for development ([supported platforms](#faq)).
 
 ```sh
 cargo add segment-log-core                  # the library
@@ -71,8 +34,8 @@ go get github.com/ironflowx/segment-log/clients/go@v0.4.0   # the Go client
 ```rust
 use segment_log_core::{ExpectedRevision, NewRecord, Options, SegmentLog, Submit};
 
-fn main() {
-    let log = SegmentLog::open("data/log", Options::default()).expect("open");
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let log = SegmentLog::open("order-log", Options::default())?; // creates the directory
     let committed = log
         .append(Submit {
             records: vec![NewRecord {
@@ -81,19 +44,97 @@ fn main() {
                 payload: b"{\"total\":10}".to_vec(),
                 expected: ExpectedRevision::Empty, // the stream must not exist yet
             }],
-        })
-        .expect("admitted")
-        .wait() // returns after the group's fsync
-        .expect("durable");
+        })?
+        .wait()?; // returns after the group's fsync
     println!("offset {}", committed.records[0].offset);
-    for record in log.read(0, 100).expect("read") {
-        println!("{} {:?}", record.offset, record.payload);
+    for record in log.read(0, 100)? {
+        println!("{} {}", record.offset, String::from_utf8_lossy(&record.payload));
     }
-    log.seal().expect("seal");
+    Ok(())
 }
 ```
 
+Run it twice. The second run sends the same key, so it appends nothing and prints the same offset. When the work ends, `log.seal()` closes the log for good: it can still be read, and it takes no more appends.
+
 The signatures and defaults are in [api.md](docs/architecture/api.md).
+
+## Benchmarks
+
+segment-log is built for many callers that append to many streams and need each record on disk before they go on. The results below follow that design: first what callers gain when they share a flush, then what survives a crash, then reads and size. Each result holds on the host it names. The targets and their conditions are in the [PRD](docs/prd.md#footprint-and-performance-targets).
+
+### Appends: callers share the flush
+
+| Callers | Records/s | Ack p50 | Ack p99 | Submits in a group, p50 |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 565 | 1.79 ms | 2.74 ms | 1 |
+| 4 | 2,513 | 1.58 ms | 2.47 ms | 4 |
+| 16 | 9,865 | 1.63 ms | 2.50 ms | 16 |
+| 1,000 | 277,219 | 3.41 ms | 5.81 ms | 500 |
+
+From 1 to 16 callers the rate grows with the callers and the time to an acknowledgment stays about the same, because one flush covers everyone who is waiting. Every acknowledgment comes after its group's flush.
+
+With few callers, most of that time is waiting: the linger, 1 ms in these runs, in which the writer collects more submits, and then one flush. [`Options::linger`](docs/architecture/api.md#target-signatures-and-defaults) sets the first part, and the drive sets the second.
+
+Conditions: 256-byte payloads, one record per submit, each caller waits for its acknowledgment before it sends again, 1 ms linger, medians of 3 runs, on a KVM VM with 4 vCPUs and ext4 ([few-callers record](docs/evidence/few-callers/README.md)). Compare these rows with each other, not with other tables. A group's flush takes 0.5 to 0.7 ms there, and whether its host writes through to stable media is unknown.
+
+On dedicated hosts with local NVMe, with the same payloads and linger, and 1,000 callers:
+
+| Host and drive | Records/s | Evidence |
+| --- | ---: | --- |
+| Core i7-7700, Samsung PM981, a client drive without power-loss protection | 62,203 | [issue 49](docs/evidence/issue49/README.md) |
+| EPYC 7401P, Samsung PM983, over 60 million records and 265 segments | 127,914 | [issue 47](docs/evidence/issue47/README.md) |
+| EPYC 7502P, Samsung PM983 | 228,592 | [issue 154](docs/evidence/issue154/README.md#the-fix-on-an-epyc-7502p) |
+| Firecracker guest on the EPYC 7401P, through the server over vsock, 16 connections | 52,860 | [guest benchmark](docs/evidence/m7/qualification.md#guest-benchmark-and-49) |
+
+The append p99 has its own [target](docs/prd.md#footprint-and-performance-targets), a bound set by the linger and the drive's own flush p99. Not every host meets it:
+
+- **EPYC 7502P:** met in 5 of 5 runs, with a p99 of 1.36 ms against a bound of 1.84 ms. An EPYC 7502P slowed to 24 cores at 1.5 GHz meets it too, where the code before [#198](https://github.com/ironflowx/segment-log/pull/198) misses it ([issue 154](docs/evidence/issue154/README.md#the-fix-where-the-base-misses-the-bound)).
+- **EPYC 7401P and Core i7-7700:** missed in 5 of 5 runs, both before that fix. Neither has run with it.
+- **Firecracker guest:** missed, with a p99 of 69.2 ms. This is a known limit of 0.1 ([ADR 0063](docs/decisions/0063-the-guest-benchmark-shares-pipelined-connections.md)).
+
+### Durability and recovery
+
+| Measure | Result | Evidence |
+| --- | --- | --- |
+| Host power cuts on the qualified guest stack | 30 cuts, 576,495 acknowledged records checked, none lost | [qualification record](docs/evidence/m7/qualification.md) |
+| Reopen after the 60-million-record run above | 219 ms, every record read back correct | [issue 47](docs/evidence/issue47/README.md) |
+| Open, 100 sealed segments with keys, warm page cache | 38.6 ms p50, on a hosted runner | [M4](docs/evidence/m4/completion.md) |
+
+The crash tests run the log on a simulated storage that cuts the power, keeps or loses each unflushed 4 KiB page on its own, and tears writes ([crash model](docs/architecture/testing.md#crash-model-of-the-simulated-storage)).
+
+### Reads
+
+One reader took 64 records per call from a sealed log of 10,000,000 records in 43 segments, all in the page cache:
+
+| Read | Time of a call, p50 | Records/s |
+| --- | ---: | ---: |
+| Scan in order | 2.2 µs | 12,009,621 |
+| Random position | 108.2 µs | 652,399 |
+
+![The median time of one read call of 64 records, before and after the two changes, on a scale where each step is 10 times more. A scan of 43 sealed segments went from 191.5 to 2.2 microseconds and a random read from 215.9 to 108.2. On a log of one-record groups, a scan went from 24.2 to 9.9 microseconds and a random read from 25.6 to 19.4.](docs/images/read-times.svg)
+
+A scan is fast because the reader keeps the group frame it last stopped inside ([ADR 0074](docs/decisions/0074-reads-reuse-the-frame-the-run-and-the-handle-they-last-used.md)) and the processor computes the checksum ([ADR 0075](docs/decisions/0075-crc-32c-uses-the-processors-instruction-behind-one-unsafe-call.md)). A random read still reads and checks a whole group frame.
+
+These runs are from an Apple M4 Mac mini with the log on APFS on an external SSD ([read and write speed](docs/evidence/read-write-speed/README.md#the-issue-177-workload)). A Mac is not the deployment stack, and no Linux host has run these reads since the two changes.
+
+### Size
+
+The server is one stripped musl binary of 1,049,384 bytes, and it uses 1,240 KiB of resident memory when idle on an empty log ([M6](docs/evidence/m6/completion.md)).
+
+### Other systems, as context
+
+These systems do different jobs, and the numbers come from different hardware and workloads, so this is not a ranking. SQLite is a relational database in which each commit is one flush. NATS and Kafka are brokers with consumers and replication, which segment-log does not have. segment-log's rate comes from many callers: with one caller, each append waits for its own flush, as a SQLite commit does. Where a source leaves out a condition, the table says so.
+
+| System | Acknowledges after | Reported | Callers | Hardware |
+| --- | --- | --- | --- | --- |
+| segment-log | the group's `fsync` | 62,203 to 228,592 records/s | 1,000 | dedicated hosts, local NVMe ([hosts above](#appends-callers-share-the-flush)) |
+| SQLite WAL, `synchronous=FULL` | each commit's `fsync` | about 2,450 commits/s | not stated; one Python writer | Hetzner cpx32 VM, 4 shared vCPUs, local NVMe ([Martini](https://mitjamartini.com/en/posts/2026/10/sqlite-resilience-on-hetzner/)) |
+| SQLite WAL, `synchronous=FULL` | each commit's `fsync` | 5,535 commits/s | not stated | not stated ([ZeroExp](https://zeroexp.dev/library/sqlite-synchronous-normal)) |
+| NATS JetStream, sync always | each message's `fsync` | 2,532 messages/s | not stated | a cloud disk ([nats-server#8810](https://github.com/nats-io/nats-server/issues/8810)) |
+| NATS JetStream, defaults | the write; an `fsync` follows every 2 minutes | 106,390 messages/s | not stated | not stated ([same issue](https://github.com/nats-io/nats-server/issues/8810)) |
+| Kafka, one node, `acks=all` | the write, with no `fsync` by default | 326,797 records/s | not stated | Proxmox VM, 4 vCPUs, NVMe ([test](https://computingforgeeks.com/kafka-vs-redpanda-benchmarks/)) |
+
+The same Kafka test measured 1,215 MB of resident memory for an idle Kafka and 3,420 MB for an idle Redpanda, each in its own VM with 8 GB. [Prior art](docs/architecture/prior-art.md) compares the designs.
 
 ## Build
 
