@@ -13,6 +13,7 @@
 #
 # ISSUE235_JOBS=steps runs the jobs of fill-steps.py instead, for rule 7 of ADR 0080: append,
 # rewrite, and a file that grows by steps of 64 and 128 KiB, at 400 bytes to 32 KiB a write.
+# ISSUE235_STEP_JOBS and ISSUE235_STEP_SIZES choose other ones, such as "append step-16 step-64".
 #
 # The default is all three layers. The guest layers need root, /dev/kvm and what scripts/m7/setup.sh needs;
 # scripts/m7-session.sh bootstrap installs it. fc-server refuses a host other than the one pinned
@@ -51,7 +52,8 @@ fio)
 	;;
 steps)
 	tool=$here/fill-steps.py flag=--fill-steps
-	jobs=(append rewrite step-64 step-128) sizes=(4096 16384 400 32768)
+	read -ra jobs <<<"${ISSUE235_STEP_JOBS:-append rewrite step-64 step-128}"
+	read -ra sizes <<<"${ISSUE235_STEP_SIZES:-4096 16384 400 32768}"
 	image=1G writes=([400]=4000 [4096]=4000 [16384]=4000 [32768]=4000)
 	[ -z "${ISSUE235_SMALL:-}" ] || writes=([400]=200 [4096]=200 [16384]=200 [32768]=200)
 	;;
