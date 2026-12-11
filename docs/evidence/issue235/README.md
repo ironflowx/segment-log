@@ -46,6 +46,76 @@ The guest is the ADR 0059 stack: Firecracker v1.18.0, kernel 6.1.155, ext4 `rw,r
 - **The cost of writing a segment before use.** These jobs do not count that time or that wear. Every byte of the log would be written twice.
 - **Other drives.** This one has no volatile write cache, so a flush costs it little.
 
+## Growing in steps: a first look
+
+[ADR 0080](../../decisions/0080-a-flush-that-grows-the-segment-grows-it-by-a-step.md) proposes that a flush which grows the file grows it by a step: the group, then zeros up to the next multiple of the step, in one write. The groups after it go over the zeros. Two checks on a Mac show the direction. **They are not a verdict.** The ADR asks for a run on a named Linux host.
+
+**The flush.** [fill-steps.py](fill-steps.py), 4,000 writes a job, 5 runs, medians. 2026-12-11, in Docker Desktop 4.102.0 on an M1 Max with macOS 27.2.1: ext4 on the Docker virtual machine's disk, kernel 7.0.14. Nobody checked what a flush reaches below that disk. The host was not isolated.
+
+```sh
+python3 docs/evidence/issue235/fill-steps.py DIRECTORY 4000 5
+```
+
+| Group bytes | Job | Mean µs | p50 µs | p99 µs | Mean against append |
+| --- | --- | --- | --- | --- | --- |
+| 400 | append | 270 | 266 | 444 | 1.00 |
+| 400 | rewrite | 71 | 65 | 134 | 0.26 |
+| 400 | step-64 | 75 | 71 | 156 | 0.28 |
+| 400 | step-128 | 72 | 67 | 148 | 0.27 |
+| 400 | step-256 | 73 | 72 | 139 | 0.27 |
+| 400 | step-1024 | 73 | 70 | 137 | 0.27 |
+| 4,096 | append | 323 | 322 | 465 | 1.00 |
+| 4,096 | rewrite | 73 | 71 | 136 | 0.23 |
+| 4,096 | step-64 | 90 | 73 | 416 | 0.28 |
+| 4,096 | step-128 | 84 | 73 | 434 | 0.26 |
+| 4,096 | step-256 | 79 | 72 | 392 | 0.25 |
+| 4,096 | step-1024 | 78 | 69 | 147 | 0.24 |
+| 16,384 | append | 326 | 324 | 459 | 1.00 |
+| 16,384 | rewrite | 77 | 77 | 141 | 0.24 |
+| 16,384 | step-64 | 143 | 82 | 446 | 0.44 |
+| 16,384 | step-128 | 109 | 83 | 431 | 0.33 |
+| 16,384 | step-256 | 92 | 75 | 429 | 0.28 |
+| 16,384 | step-1024 | 83 | 74 | 521 | 0.25 |
+| 32,768 | append | 314 | 316 | 443 | 1.00 |
+| 32,768 | rewrite | 78 | 79 | 141 | 0.25 |
+| 32,768 | step-64 | 207 | 176 | 454 | 0.66 |
+| 32,768 | step-128 | 143 | 84 | 456 | 0.45 |
+| 32,768 | step-256 | 113 | 86 | 437 | 0.36 |
+| 32,768 | step-1024 | 90 | 80 | 520 | 0.29 |
+| 65,536 | append | 327 | 330 | 452 | 1.00 |
+| 65,536 | rewrite | 82 | 83 | 143 | 0.25 |
+| 65,536 | step-64 | 330 | 328 | 447 | 1.01 |
+| 65,536 | step-128 | 211 | 189 | 451 | 0.64 |
+| 65,536 | step-256 | 150 | 88 | 456 | 0.46 |
+| 65,536 | step-1024 | 104 | 79 | 552 | 0.32 |
+| 131,072 | append | 357 | 350 | 484 | 1.00 |
+| 131,072 | rewrite | 96 | 98 | 159 | 0.27 |
+| 131,072 | step-64 | 351 | 348 | 479 | 0.98 |
+| 131,072 | step-128 | 357 | 350 | 476 | 1.00 |
+| 131,072 | step-256 | 230 | 192 | 477 | 0.64 |
+| 131,072 | step-1024 | 137 | 91 | 583 | 0.38 |
+| 262,144 | append | 386 | 378 | 500 | 1.00 |
+| 262,144 | rewrite | 121 | 113 | 182 | 0.31 |
+| 262,144 | step-64 | 381 | 375 | 496 | 0.99 |
+| 262,144 | step-128 | 383 | 375 | 493 | 0.99 |
+| 262,144 | step-256 | 377 | 374 | 511 | 0.98 |
+| 262,144 | step-1024 | 198 | 99 | 624 | 0.51 |
+
+- **Small groups:** with 64 KiB steps the mean falls to 0.28 of append's at 400 bytes and 4 KiB, and 0.44 at 16 KiB. At 4 KiB and above the p99 is 0.89 to 1.02 of append's, because the flushes that grow the file are the slow ones.
+- **Groups as large as the step or larger** gain nothing: each one grows the file.
+- **A 1 MiB step** has the lowest mean, and at 16 KiB and above a p99 14 to 25% over append's.
+
+**Open.** A crash leaves the zeros at the end of the newest segment. `sealed_probe` on the same Mac, on APFS, commit `3ffe29e`: one sealed segment and a 4 MiB active one of one-record groups, with zeros added after its last group before each of 9 warm opens.
+
+| Zeros after the last group | Open ms |
+| --- | --- |
+| none | 16.3 (14.6–17.6) |
+| 128 KiB | 16.0 (15.6–16.5) |
+| 1 MiB | 20.2 (19.0–33.8) |
+| 64 MiB | 148.9 (143.7–153.7) |
+
+Every open gave the same watermark and cut the file back to its last group.
+
 ## Method
 
 [run.sh](run.sh) runs three `fio` jobs at 16 KiB and at 256 KiB a write, and [summarize.py](summarize.py) writes the table. Each job writes, then calls `fdatasync`, 20,000 times at 16 KiB and 4,000 times at 256 KiB. Five runs of each, in rotation.
