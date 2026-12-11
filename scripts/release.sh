@@ -33,9 +33,7 @@ git fetch -q --tags origin
 [ -z "$(git status --porcelain --untracked-files=no)" ] || fail "uncommitted changes"
 head="$(git rev-parse HEAD)"
 [ "$head" = "$(git rev-parse origin/main)" ] || fail "HEAD is not origin/main; pull or push first"
-cargo_version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)"
-[ "$cargo_version" = "$version" ] || fail "Cargo.toml says $cargo_version, not $version"
-grep -q "^## $version " CHANGELOG.md || fail "CHANGELOG.md has no '## $version ' section"
+scripts/release-prep.py --check "$version" || fail "the tree is not prepared for $version"
 ci="$(gh run list --workflow "$workflow" --commit "$head" --event push --json status,conclusion \
 	-q '.[0] | if . == null then "not run" elif .status != "completed" then "still running" else .conclusion end')"
 [ "$ci" = success ] || fail "CI on ${head:0:7} is '$ci', not success"

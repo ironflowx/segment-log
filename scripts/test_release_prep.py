@@ -49,6 +49,23 @@ class ReleasePrepTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "not a version"):
                 prep.prepare(self.files, version, "2026-12-09")
 
+    def test_a_prepared_tree_passes_the_release_check(self):
+        self.files.update(prep.prepare(self.files, "99.0.1", "2026-12-09"))
+        prep.check(self.files, "99.0.1")
+
+    def test_the_release_check_refuses_each_stale_version_string(self):
+        self.files.update(prep.prepare(self.files, "99.0.1", "2026-12-09"))
+        for path, shape in prep.EDITS:
+            stale = self.files[path].replace(shape.format("99.0.1"), shape.format("99.0.0"), 1)
+            with self.subTest(path=path, shape=shape), self.assertRaisesRegex(ValueError, re.escape(path)):
+                prep.check({**self.files, path: stale}, "99.0.1")
+
+    def test_the_release_check_refuses_a_changelog_without_the_version(self):
+        self.files.update(prep.prepare(self.files, "99.0.1", "2026-12-09"))
+        self.files["CHANGELOG.md"] = "# Changelog\n\n## Unreleased\n"
+        with self.assertRaisesRegex(ValueError, "CHANGELOG.md"):
+            prep.check(self.files, "99.0.1")
+
 
 if __name__ == "__main__":
     unittest.main()

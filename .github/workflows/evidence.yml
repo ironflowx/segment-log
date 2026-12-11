@@ -53,7 +53,7 @@ jobs:
     timeout-minutes: 60
     runs-on: ubuntu-26.04
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - run: rustup toolchain install
@@ -66,7 +66,7 @@ jobs:
           M1_OUT: ${{ runner.temp }}/m1-evidence
           CARGO_TARGET_DIR: ${{ runner.temp }}/m1-build
           SEGMENT_LOG_EVIDENCE_DIR: /mnt/segment-log/data
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
           name: m1-evidence-linux
@@ -80,7 +80,7 @@ jobs:
     timeout-minutes: 30
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - run: rustup toolchain install
@@ -88,7 +88,7 @@ jobs:
         env:
           CARGO_TARGET_DIR: ${{ runner.temp }}/m1-build
           SEGMENT_LOG_EVIDENCE_DIR: ${{ runner.temp }}/m1-data
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
           name: m1-evidence-macos
@@ -104,7 +104,7 @@ jobs:
     timeout-minutes: 60
     runs-on: ubuntu-26.04
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
@@ -119,7 +119,7 @@ jobs:
           BASE: ${{ inputs.base || github.event.pull_request.base.sha }}
           HEAD: ${{ inputs.head || github.event.pull_request.head.sha || github.sha }}
           SEGMENT_LOG_EVIDENCE_DIR: /mnt/segment-log/data
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
           name: m1-compare
@@ -134,7 +134,7 @@ jobs:
     timeout-minutes: 30
     runs-on: ubuntu-26.04
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - run: rustup toolchain install
@@ -142,7 +142,7 @@ jobs:
       - run: scripts/m3-evidence.sh "$RUNNER_TEMP/m3-evidence"
         env:
           CARGO_TARGET_DIR: ${{ runner.temp }}/m3-build
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
           name: m3-evidence-linux
@@ -158,7 +158,7 @@ jobs:
     timeout-minutes: 150
     runs-on: ubuntu-26.04
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
@@ -200,7 +200,7 @@ jobs:
           M4_SEALED: ${{ inputs.sealed || '100' }}
           M4_ROLL_BYTES: ${{ inputs.roll_bytes || '67108864' }}
           M4_SETTLE_MS: ${{ inputs.settle_ms || '0' }}
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
           name: m4-evidence-linux
@@ -216,7 +216,7 @@ jobs:
     timeout-minutes: 60
     runs-on: ubuntu-26.04
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - run: rustup toolchain install
@@ -228,7 +228,7 @@ jobs:
         env:
           SEGMENT_LOG_EVIDENCE_DIR: /mnt/segment-log/data
           M6_PAIRS: ${{ inputs.pairs || '5' }}
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
           name: m6-socket-linux

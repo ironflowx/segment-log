@@ -45,10 +45,10 @@ jobs:
         target: [decoder, recovery, log, protocol]
     runs-on: ubuntu-26.04
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: rustup toolchain install "$NIGHTLY" --profile minimal
       - id: cargo-fuzz
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cargo/bin/cargo-fuzz
           key: cargo-fuzz-0.13.2-${{ env.NIGHTLY }}
@@ -58,7 +58,7 @@ jobs:
       # The daily runs build on each other's corpus. A dispatch, which is the M5 gate, and a pull
       # request start from the seeds alone.
       - if: github.event_name == 'schedule'
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: fuzz/corpus/${{ matrix.target }}
           key: fuzz-corpus-${{ matrix.target }}-${{ github.run_id }}
@@ -69,13 +69,13 @@ jobs:
           cargo +"$NIGHTLY" fuzz run -a ${{ matrix.target }}
           "fuzz/corpus/${{ matrix.target }}" "fuzz/seeds/${{ matrix.target }}"
           -- -max_total_time="$SECONDS_PER_TARGET" -max_len=65536 -rss_limit_mb=4096
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
           name: fuzz-${{ matrix.target }}-crash
           path: fuzz/artifacts/${{ matrix.target }}/
       - if: github.event_name == 'schedule' && !cancelled()
-        uses: actions/cache/save@v6
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: fuzz/corpus/${{ matrix.target }}
           key: fuzz-corpus-${{ matrix.target }}-${{ github.run_id }}
@@ -92,7 +92,7 @@ jobs:
         target: [decoder, recovery, log, protocol]
     runs-on: ubuntu-26.04
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: rustup toolchain install nightly --profile minimal
       - run: cargo +nightly install cargo-fuzz --version 0.13.2 --locked
       - run: python3 fuzz/seeds.py && mkdir -p "fuzz/corpus/${{ matrix.target }}"

@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """Makes the edits of a release prep pull request: every version string, and the CHANGELOG heading.
 
-  release-prep.py VERSION        (or: make release-prep VERSION=x.y.z)
+  release-prep.py VERSION            (or: make release-prep VERSION=x.y.z)
+  release-prep.py --check VERSION    writes nothing; fails unless every place already says VERSION
 
 The old version is the one in Cargo.toml. Nothing is written unless every place in EDITS still
 holds it, so a place that moved, or that an earlier prep missed, stops the prep instead of
-shipping a stale version (v0.3.0 shipped a README that said 0.2.1). scripts/release.sh publishes
-what this prepares, once the pull request is on main.
+shipping a stale version (v0.3.0 shipped a README that said 0.2.1). scripts/release.sh runs the
+check and publishes what this prepares, once the pull request is on main.
 """
 import datetime
 import re
@@ -29,6 +30,21 @@ EDITS = [
 ]
 
 
+def expect(text, path, shape, version):
+    """Fails unless `shape` is in `text`, and holds `version` everywhere it is."""
+    found = re.findall(re.escape(shape).replace(r"\{\}", f"({VERSION})"), text)
+    if set(found) != {version}:
+        raise ValueError(f"{path}: expected {shape.format(version)!r}, found {found or 'nothing'}")
+
+
+def check(files, version):
+    """Fails unless `files` are ready to release as `version`."""
+    for path, shape in EDITS:
+        expect(files[path], path, shape, version)
+    if f"\n## {version} " not in files["CHANGELOG.md"]:
+        raise ValueError(f"CHANGELOG.md has no '## {version} ' section")
+
+
 def prepare(files, new, today):
     """The files with `new` in place of the old version. `files` maps each path to its text."""
     if not re.fullmatch(VERSION, new):
@@ -38,9 +54,7 @@ def prepare(files, new, today):
         raise ValueError(f"Cargo.toml already says {new}")
     out = dict(files)
     for path, shape in EDITS:
-        found = re.findall(re.escape(shape).replace(r"\{\}", f"({VERSION})"), out[path])
-        if set(found) != {old}:
-            raise ValueError(f"{path}: expected {shape.format(old)!r}, found {found or 'nothing'}")
+        expect(out[path], path, shape, old)
         out[path] = out[path].replace(shape.format(old), shape.format(new))
 
     protocol = files["segment-log-server/src/protocol.rs"]
@@ -63,8 +77,13 @@ def read(root=ROOT):
 
 
 def main():
+    if len(sys.argv) == 3 and sys.argv[1] == "--check":
+        try:
+            return check(read(), sys.argv[2])
+        except ValueError as error:
+            sys.exit(f"release-prep: {error}")
     if len(sys.argv) != 2:
-        sys.exit("usage: release-prep.py VERSION, e.g. release-prep.py 0.4.0")
+        sys.exit("usage: release-prep.py [--check] VERSION, e.g. release-prep.py 0.4.0")
     try:
         changed = prepare(read(), sys.argv[1], datetime.date.today())
     except ValueError as error:

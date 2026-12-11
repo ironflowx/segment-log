@@ -26,7 +26,7 @@ jobs:
       SEGMENT_LOG_TRACE_DRILL: ${{ inputs.drill && '1' || '0' }}
       SEGMENT_LOG_PROCESS_DRILL: ${{ inputs.drill && '1' || '0' }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: rustup toolchain install
       # Each run takes the seeds after the last run's.
       - run: |
@@ -36,7 +36,7 @@ jobs:
       # A trace failure must not hide the process result, and a drill needs both artifacts.
       - if: ${{ !cancelled() }}
         run: cargo test -p segment-log-core --test process_crash killed_writers_preserve_the_recorded_contract -- --nocapture
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
           name: trace-failures-${{ matrix.os }}
@@ -58,13 +58,13 @@ jobs:
       SEGMENT_LOG_MODEL_CASES: '20000'
       SEGMENT_LOG_MODEL_SEED: ${{ github.run_number }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: rustup toolchain install
       - run: cargo test -p segment-log-core --lib acceptance::model::the_log_agrees_with_the_model_long_run -- --ignored --exact --nocapture
       - if: ${{ !cancelled() }}
         run: cargo test -p segment-log-core --lib acceptance::model::erasing_rejected_submits_changes_nothing_long_run -- --ignored --exact --nocapture
       # proptest adds the seed of a failed case to this directory.
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
           name: model-regressions-${{ matrix.os }}
@@ -82,12 +82,12 @@ jobs:
       SEGMENT_LOG_STEPPED_SEEDS: '4000'
       SEGMENT_LOG_TRACE_ARTIFACT_DIR: ${{ github.workspace }}/.audit/stepped-failures
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: rustup toolchain install
       - run: |
           export SEGMENT_LOG_STEPPED_SEED=$((GITHUB_RUN_NUMBER * SEGMENT_LOG_STEPPED_SEEDS))
           cargo test -p segment-log-core --features simulation --test simulation seeded_runs_crash_and_recover_what_they_acknowledged -- --exact --nocapture
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
           name: stepped-failures
@@ -107,11 +107,11 @@ jobs:
         os: [ubuntu-26.04, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: rustup toolchain install
       - name: The planted record failed the long run
         run: test "${{ needs.m1-long-run.result }}" = failure
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: trace-failures-${{ matrix.os }}
           path: .audit/drill

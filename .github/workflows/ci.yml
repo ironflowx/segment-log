@@ -31,7 +31,7 @@ jobs:
     env:
       SEGMENT_LOG_TRACE_ARTIFACT_DIR: ${{ github.workspace }}/.audit/check-failures
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # With no argument, rustup installs the version pinned in rust-toolchain.toml.
       - run: rustup toolchain install
       # The Makefile holds the list, so that a local `make check` runs the same checks. Only the live
@@ -53,7 +53,7 @@ jobs:
             mkdir -p "$SEGMENT_LOG_TRACE_ARTIFACT_DIR"
             cp "$trace" "$SEGMENT_LOG_TRACE_ARTIFACT_DIR/m3-roll-syscalls.trace"
           fi
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
           name: check-failures-${{ matrix.os }}
@@ -70,13 +70,13 @@ jobs:
     env:
       SEGMENT_LOG_TRACE_ARTIFACT_DIR: ${{ github.workspace }}/.audit/msrv-failures
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - id: msrv
         run: echo "version=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)" >> "$GITHUB_OUTPUT"
       - run: rustup toolchain install ${{ steps.msrv.outputs.version }} --profile minimal
       # `+toolchain` overrides rust-toolchain.toml.
       - run: cargo +${{ steps.msrv.outputs.version }} test --workspace
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
           name: msrv-failures
@@ -92,7 +92,7 @@ jobs:
     # Same pin as check: ubuntu-latest warns until 2026-11-19.
     runs-on: ubuntu-26.04
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       - id: baseline
@@ -102,7 +102,7 @@ jobs:
       - if: steps.baseline.outputs.tag != ''
         run: rustup toolchain install
       - if: steps.baseline.outputs.tag != ''
-        uses: obi1kenobi/cargo-semver-checks-action@v2
+        uses: obi1kenobi/cargo-semver-checks-action@ca1782ea2c032f531b2c3fc696c447fa4962536d # v2.10
         with:
           baseline-rev: ${{ steps.baseline.outputs.tag }}
           rust-toolchain: manual
@@ -112,7 +112,7 @@ jobs:
         run: echo "has_simulation=$(git show ${{ steps.baseline.outputs.tag }}:segment-log-core/Cargo.toml | grep -c '^simulation = ')" >> "$GITHUB_OUTPUT"
         id: simulation
       - if: steps.baseline.outputs.tag != '' && steps.simulation.outputs.has_simulation != '0'
-        uses: obi1kenobi/cargo-semver-checks-action@v2
+        uses: obi1kenobi/cargo-semver-checks-action@ca1782ea2c032f531b2c3fc696c447fa4962536d # v2.10
         with:
           baseline-rev: ${{ steps.baseline.outputs.tag }}
           rust-toolchain: manual
@@ -134,13 +134,13 @@ jobs:
             transport: vsock
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: rustup toolchain install
       - run: cargo build -p segment-log-server
       # No skip if the module is missing: the step fails, and so does the job (ADR 0058).
       - if: matrix.transport == 'vsock'
         run: sudo modprobe vsock_loopback
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: clients/go/go.mod
           cache: false
@@ -160,7 +160,7 @@ jobs:
     # Same pin as check: ubuntu-latest warns until 2026-11-19.
     runs-on: ubuntu-26.04
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: rustup toolchain install && rustup target add x86_64-unknown-linux-musl
       - run: cargo build --release -p segment-log-server --target x86_64-unknown-linux-musl
       - run: scripts/m6-footprint.sh target/x86_64-unknown-linux-musl/release/segment-log-server
