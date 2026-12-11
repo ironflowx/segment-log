@@ -12,4 +12,4 @@ categories = ["database-implementations"]
 
 [dependencies]
 libc = "0.2"
-segment-log-core = { path = "../segment-log-core", version = "0.4.0" }
+segment-log-core = { path = "../segment-log-core", version = "0.4.1" }
