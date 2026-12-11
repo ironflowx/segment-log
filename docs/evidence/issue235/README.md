@@ -169,6 +169,7 @@ ISSUE235_JOBS=steps docs/evidence/issue235/run.sh OUT_DIR host sparse
 
 - **Why the tail grows:** a flush that grows the file now writes 64 KiB, and it is slower than an append's flush of one group: 199–223 µs at the p99 in process, where the ADR estimated 157 µs. At 4 KiB one flush in 16 grows the file, and at 16 KiB one in 4. Both are more than 1% of the flushes, so the p99 is a growing flush. At 400 bytes one flush in 164 grows the file, so the p99 misses them and falls to 0.25 of append's.
 - **Why the mean falls:** every other flush costs what a rewrite costs.
+- **The write before the flush** takes about as long with the step as with append, at the median of the runs: 7.3 against 9.4 µs at 4 KiB and 24.4 against 23.7 µs at 16 KiB in process, 7.9 against 10.7 and 18.7 against 17.9 µs in the guest. `results.txt` holds it as `write_mean_ns`. So the zeros do not take back the time saved on the flush.
 - **32 KiB groups** gain less: the mean is 0.79 of append's in process and 0.88 in the guest.
 - **128 KiB steps** make the mean a little lower than 64 KiB steps, and the p99 higher: 1.70 and 2.09 times append's in process.
 

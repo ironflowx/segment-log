@@ -15,6 +15,8 @@ Hetzner auction #3131427, 2026-12-11, cancelled the same day: EPYC 7502P (32 cor
 | `907d0ac` | 1-record groups, 4194384 bytes | warm | 12,483 | 25 | 31.9 (30.0–73.0) |
 | `907d0ac` | 1-record groups, 4194384 bytes | cold | 12,483 | 25 | 89.3 (86.6–108.2) |
 
+The next table is from logs with no sealed segment, so its opens load no key filters and take less time: 4.1 ms at 4 MiB, not 31.9 ms.
+
 | Segment bytes | Frames | Opens | Open ms | Timed open ms | Scan reads | Scan reads ms | Share of the timed open |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 4,194,384 | 12,483 | 25 | 4.1 (4.0–6.1) | 4.1 (4.1–6.3) | 65 | 0.8 (0.8–1.2) | 20% |
