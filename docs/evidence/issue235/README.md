@@ -2,7 +2,49 @@
 
 Question ([issue 235](https://github.com/ironflowx/segment-log/issues/235)): does a group flush cost more because the segment file grows with every append?
 
-**Method only. No run on a named host yet.** The run fills in the host, the results and a chart.
+**Yes. On both deployments a flush of rewritten blocks takes 0.25 to 0.57 of the time of a flush that grows the file. Reserving space does not help. The rule says to write an ADR for segments that are written before use.**
+
+## Host
+
+Hetzner auction #3131653, 2026-12-11, cancelled the same day: EPYC 7502P (32 cores, 64 threads), 128 GB, Debian 12 (6.1.0-56-amd64), with the kernel's default CPU mitigations. `/tmp` is ext4 (`rw,noatime`) on a Samsung PM983 `MZQLB960HAJR-00007`, firmware `EDA5502Q`, with no volatile write cache. `scripts/m7-session.sh bootstrap` set it up, changed to put Debian on the second drive, a PM963. Commit `4faf645`, rustc 1.100.1.
+
+The guest is the ADR 0059 stack: Firecracker v1.18.0, kernel 6.1.155, ext4 `rw,relatime,errors=remount-ro`. `fio` is 3.33 on the host.
+
+## Results
+
+![The median flush after a write, for a growing file and for blocks written before. In process: 114 against 29 µs at 16 KiB, and 330 against 187 µs at 256 KiB. In the guest on a new volume image: 489 against 136 µs, and 1,499 against 750 µs. In the guest on an image written before: 375 against 134 µs, and 717 against 815 µs.](../../images/flush-growing-file.svg)
+
+[chart.py](chart.py) draws it from the table below. Medians of the runs, with the range.
+
+| Layer | Write | Job | Runs | Flush p50 µs | Flush p99 µs | p50 against append | Image grew MiB |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| host | 16 KiB | append | 5 | 114 (107–119) | 151 (138–155) | 1.00 | – |
+| host | 16 KiB | rewrite | 5 | 29 (28–29) | 36 (35–36) | 0.25 | – |
+| host | 16 KiB | reserved | 5 | 108 (108–109) | 127 (126–134) | 0.95 | – |
+| host | 256 KiB | append | 5 | 330 (313–334) | 375 (350–383) | 1.00 | – |
+| host | 256 KiB | rewrite | 5 | 187 (177–189) | 200 (187–226) | 0.57 | – |
+| host | 256 KiB | reserved | 5 | 322 (317–322) | 362 (354–375) | 0.98 | – |
+| sparse | 16 KiB | append | 5 | 489 (481–498) | 635 (627–643) | 1.00 | 377 |
+| sparse | 16 KiB | rewrite | 5 | 136 (134–138) | 257 (253–264) | 0.28 | 313 |
+| sparse | 16 KiB | reserved | 5 | 469 (461–477) | 627 (618–635) | 0.96 | 377 |
+| sparse | 256 KiB | append | 5 | 1499 (1466–1499) | 1892 (1778–1958) | 1.00 | 1064 |
+| sparse | 256 KiB | rewrite | 5 | 750 (494–831) | 995 (709–1090) | 0.50 | 1000 |
+| sparse | 256 KiB | reserved | 5 | 1499 (1483–1516) | 1876 (1843–1958) | 1.00 | 1063 |
+| written | 16 KiB | append | 5 | 375 (371–375) | 537 (489–537) | 1.00 | 0 |
+| written | 16 KiB | rewrite | 5 | 134 (134–138) | 257 (218–261) | 0.36 | 0 |
+| written | 16 KiB | reserved | 5 | 350 (350–354) | 498 (494–506) | 0.93 | 0 |
+| written | 256 KiB | append | 5 | 717 (709–741) | 922 (897–1139) | 1.00 | 0 |
+| written | 256 KiB | rewrite | 5 | 815 (709–848) | 1090 (963–1106) | 1.14 | 0 |
+| written | 256 KiB | reserved | 5 | 733 (709–799) | 1171 (1028–1401) | 1.02 | 0 |
+
+- **Host and sparse, the layers that decide:** rewrite is faster in every repetition, at both sizes. Reserved space is within 5% of append.
+- **Written, 256 KiB:** rewrite gains nothing (0.98 to 1.17 of append in each repetition). Writing the image before use already brings append from 1,499 to 717 µs there. At 16 KiB it brings append from 489 to 375 µs, and rewrite is still at 134 µs. So the guest pays twice, once on each file system, and the exception in the rule does not apply.
+
+## What the numbers do not say
+
+- **The gain for an append.** A flush is one part of it. With the default linger of 1 ms, the 85 µs saved on a 16 KiB flush on the host is a small share. With zero linger and one caller, each append waits for one flush, and the share is large.
+- **The cost of writing a segment before use.** These jobs do not count that time or that wear. Every byte of the log would be written twice.
+- **Other drives.** This one has no volatile write cache, so a flush costs it little.
 
 ## Method
 
