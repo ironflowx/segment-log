@@ -31,12 +31,42 @@ def within(a, b):
     return max(a, b) <= min(a, b) * (1 + MARGIN)
 
 
+def steps(cases, small):
+    """The table of the fill-steps.py jobs, and rule 7 of ADR 0080 on it."""
+    print("| Layer | Group bytes | Job | Runs | Mean µs | p50 µs | p99 µs | Mean against append | p99 against append |")
+    print("| --- | --- | --- | --- | --- | --- | --- | --- | --- |")
+    verdicts = []
+    for (layer, size), runs in cases.items():
+        counts = {job: len(found) for job, found in runs.items()}
+        if len(set(counts.values())) != 1:
+            raise SystemExit(f"{layer} at {size} bytes: the jobs have different run counts {counts}")
+        median = {job: {k: statistics.median(r[k] for r in found) for k in ("mean_ns", "p99_ns")} for job, found in runs.items()}
+        ratio = {job: (m["mean_ns"] / median["append"]["mean_ns"], m["p99_ns"] / median["append"]["p99_ns"]) for job, m in median.items()}
+        for job, found in runs.items():
+            cells = " | ".join(us([r[k] for r in found]) for k in ("mean_ns", "p50_ns", "p99_ns"))
+            print(f"| {layer} | {size:,} | {job} | {counts[job]} | {cells} | {ratio[job][0]:.2f} | {ratio[job][1]:.2f} |")
+        if layer in ("host", "sparse") and size in (4096, 16384):
+            mean, p99 = ratio["step-64"]
+            verdicts.append((mean <= 0.75 and p99 <= 1.1, f"- {layer}, {size:,} bytes: mean {mean:.3f} (at most 0.75), p99 {p99:.3f} (at most 1.1)."))
+    print("\nMedians of the runs, with the range.\n")
+    if small:
+        print("A small run checks the tooling. It gives no verdict.")
+    elif len(verdicts) != 4:
+        print("Rule 7 of ADR 0080 needs the host and sparse layers. This run gives no verdict.")
+    else:
+        print("Rule 7 of ADR 0080, its first half:", "holds." if all(ok for ok, _ in verdicts) else "fails.")
+        print(*(text for _, text in verdicts), sep="\n")
+
+
 def main(out):
     cases = {}
     for line in (Path(out) / "results.txt").read_text().splitlines():
         run = dict(re.findall(r"(\w+)=(\S+)", line))
         numbers = {k: int(v) for k, v in run.items() if k not in ("layer", "job")}
         cases.setdefault((run["layer"], numbers["bytes"]), {}).setdefault(run["job"], []).append(numbers)
+    small = "small=1 " in (Path(out) / "host.txt").read_text()
+    if any("step-64" in runs for runs in cases.values()):
+        return steps(cases, small)
     print("| Layer | Write | Job | Runs | Flush p50 µs | Flush p99 µs | p50 against append | Image grew MiB |")
     print("| --- | --- | --- | --- | --- | --- | --- | --- |")
     verdicts = []
@@ -57,7 +87,7 @@ def main(out):
                 f"| {us([r['p99_ns'] for r in runs[job]])} | {ratio:.2f} | {f'{statistics.median(grew):.0f}' if grew else '–'} |"
             )
         verdicts.append(f"- {layer}, {size // 1024} KiB: {compare(runs)}.")
-    if "small=1 " in (Path(out) / "host.txt").read_text():
+    if small:
         verdicts = ["A small run checks the tooling. It gives no verdict."]
     print("\nMedians of the runs, with the range.\n", *verdicts, sep="\n")
 

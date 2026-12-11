@@ -55,6 +55,7 @@ sudo install -m 0755 "$repo/scripts/m7/guest-init" rootfs.d/segment-log-init
 sudo install -m 0755 "$repo/scripts/m7/capacity-alert" rootfs.d/segment-log-capacity-alert
 sudo install -m 0755 "$M7_CACHE/powercut" rootfs.d/segment-log-probe
 sudo install -m 0755 "$repo/scripts/m7/flush-jobs" rootfs.d/segment-log-flush-jobs
+sudo install -m 0755 "$repo/docs/evidence/issue235/fill-steps.py" rootfs.d/segment-log-fill-steps
 sudo install -m 0644 "$repo/scripts/m7/fingerprint" rootfs.d/etc/m7-fingerprint
 rm -f rootfs.ext4
 truncate -s 1G rootfs.ext4

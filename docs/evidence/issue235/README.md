@@ -157,6 +157,12 @@ ISSUE235_SMALL=1 docs/evidence/issue235/run.sh OUT_DIR-small
 docs/evidence/issue235/run.sh OUT_DIR
 ```
 
+For rule 7 of ADR 0080, the same script runs the jobs of [fill-steps.py](fill-steps.py) on the same layers. It judges the medians of five runs:
+
+```sh
+ISSUE235_JOBS=steps docs/evidence/issue235/run.sh OUT_DIR host sparse
+```
+
 It needs 10 GB under `M7_WORK` (default `/tmp`), and `OUT_DIR` outside the repository. `run.sh OUT_DIR host` runs the first layer alone, on any Linux host with `fio`, on ext4 or XFS. A small run checks the tooling and gives no verdict.
 
 ## Rehearsal
