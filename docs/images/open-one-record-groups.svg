@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 384" role="img" aria-labelledby="title desc">
+  <title id="title">Opening a log, by how its newest 4 MiB was written</title>
+  <desc id="desc">Median times, against a target of 50 ms for an open. 1,000-record groups: 32.0 ms; One-record groups: 149.2 ms; Open and close the file each time: 106.4 ms; Keep the file open: 14.9 ms; 64 KiB windows: 0.5 ms.</desc>
+  <style>
+    .bg { fill: #ffffff; }
+    .t { font: 600 20px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #1f2328; }
+    .h { font: 600 13px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #1f2328; }
+    .s { font: 13px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #1f2328; }
+    .m { font: 13px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #59636e; }
+    .axis { stroke: #8c959f; stroke-width: 1; }
+    .target { stroke: #1f2328; stroke-width: 2; stroke-dasharray: 5 4; }
+    .bar { fill: #0969da; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0d1117; }
+      .t, .h, .s { fill: #e6edf3; }
+      .m { fill: #9198a1; }
+      .axis { stroke: #6e7681; }
+      .target { stroke: #e6edf3; }
+      .bar { fill: #4493f8; }
+    }
+  </style>
+  <rect class="bg" width="960" height="384"/>
+  <text class="t" x="24" y="36">Opening a log, by how its newest 4 MiB was written</text>
+  <text class="m" x="24" y="60">Median times in ms, on one scale. Shorter is better. EPYC 7502P, Samsung PM983, warm page cache.</text>
+  <text class="h" x="24" y="105.5">The whole open</text>
+  <text class="s" x="40" y="139.5">1,000-record groups</text>
+  <path class="bar" d="M290 126.0h120.4q4.0 0 4.0 4.0v10.0q0 4.0 -4.0 4.0h-120.4z"/>
+  <text class="h" x="422.4" y="139.5">32.0 ms</text>
+  <text class="s" x="40" y="173.5">One-record groups</text>
+  <path class="bar" d="M290 160.0h576.0q4.0 0 4.0 4.0v10.0q0 4.0 -4.0 4.0h-576.0z"/>
+  <text class="h" x="878.0" y="173.5">149.2 ms</text>
+  <line class="axis" x1="290" y1="118" x2="290" y2="186"/>
+  <line class="target" x1="484.4" y1="112" x2="484.4" y2="186"/>
+  <text class="m" x="492.4" y="117">target: 50 ms or less</text>
+  <text class="h" x="24" y="253.5">Only the reads of the one-record segment, done three ways</text>
+  <text class="s" x="40" y="287.5">Open and close the file each time</text>
+  <path class="bar" d="M290 274.0h409.6q4.0 0 4.0 4.0v10.0q0 4.0 -4.0 4.0h-409.6z"/>
+  <text class="h" x="711.6" y="287.5">106.4 ms</text>
+  <text class="s" x="40" y="321.5">Keep the file open</text>
+  <path class="bar" d="M290 308.0h53.9q4.0 0 4.0 4.0v10.0q0 4.0 -4.0 4.0h-53.9z"/>
+  <text class="h" x="355.9" y="321.5">14.9 ms</text>
+  <text class="s" x="40" y="355.5">64 KiB windows</text>
+  <path class="bar" d="M290 342.0h1.0q1.0 0 1.0 1.0v16.0q0 1.0 -1.0 1.0h-1.0z"/>
+  <text class="h" x="300.0" y="355.5">0.5 ms</text>
+  <line class="axis" x1="290" y1="266" x2="290" y2="368"/>
+</svg>
